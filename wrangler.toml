@@ -1,0 +1,19 @@
+name = "crew-assigner"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+# The app itself (CrewAssigner.html is published as index.html, plus the offline helper sw.js)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# The shared database. Create it with:  npx wrangler d1 create crew-assigner-db
+# then paste the database_id it prints below.
+[[d1_databases]]
+binding = "DB"
+database_name = "crew-assigner-db"
+database_id = "PASTE-DATABASE-ID-HERE"
+migrations_dir = "migrations"
+
+# The admin key is a secret, set it with:  npx wrangler secret put ADMIN_KEY
