@@ -9,7 +9,7 @@ The Crew Assigner app (`public/index.html`), a small sync server (`src/index.js`
 Tip: if the Cloudflare dashboard feels cramped on the phone, switch the browser to **Desktop site**.
 
 1. **Create the database.** In the Cloudflare dashboard, go to **Storage & Databases → D1 → Create database**. Name it `crew-assigner-db` and copy its **Database ID**.
-2. **Put the ID in `wrangler.toml`.** Replace `PASTE-DATABASE-ID-HERE` with the ID (or ask Claude to do it).
+2. **Database ID** is already in `wrangler.toml`.
 3. **Create the tables.** In the database, open **Console**, paste the SQL below and run it once.
 4. **Deploy from this repository.** Go to **Workers & Pages → Create application → Import a repository** and pick `ReCrew`. Keep the default deploy command (`npx wrangler deploy`) and deploy.
 5. **Set the admin key.** In the new Worker, go to **Settings → Variables and Secrets → Add**. Choose type **Secret**, name `ADMIN_KEY`, and enter your private password as the value. Never put this key in the repository.
