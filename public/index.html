@@ -551,6 +551,8 @@ dialog.wide{width:min(860px,96vw)}
 #syncAdmin h4{margin:16px 0 4px}
 @media (max-width:760px){#dbPill{display:none}}
 @media (max-width:400px){#top .brand{display:none}#top{gap:4px;padding:0 6px}#top .btn,#top .dbpill{padding-left:7px;padding-right:7px}}
+.chip .t.cin{background:#dff3e6;color:#1d6b3b;font-style:normal;font-weight:700}
+#syncPages{margin-top:14px}#syncPages h4{margin:0 0 4px}
 </style>
 </head>
 <body>
@@ -576,6 +578,7 @@ dialog.wide{width:min(860px,96vw)}
     <button class="btn primary" data-act="exportmenu" title="Export / Print"><span class="lbl">Export / Print </span>▾</button>
     <div class="menu" id="expMenu">
       <button data-act="xlsx">Excel file (.xlsx)</button>
+      <button data-act="publish">Publish to crew page</button>
       <button data-act="print">Crew sheet (print / PDF)</button>
       <hr>
       <button data-act="crewhist">Crew history…</button>
@@ -735,6 +738,12 @@ dialog.wide{width:min(860px,96vw)}
       <ul id="keyList"></ul>
       <div class="keynew"><input id="newKeyName" placeholder="Name, e.g. Maria – asst. manager"><button type="button" class="btn" data-act="keynew">Create key</button></div>
       <div id="newKeyOut" hidden><p class="sub">New key, shown only once. Copy it and give it to that person:</p><div class="keynew"><input id="newKeyTok" readonly><button type="button" class="btn" data-act="keycopy">Copy</button></div></div>
+    </div>
+    <div id="syncPages">
+      <h4>Crew and manager pages</h4>
+      <p class="sub" id="crewLinks"></p>
+      <div class="keynew"><input id="crewCode" placeholder="Crew page code, e.g. DECK7" autocomplete="off"><button type="button" class="btn" data-act="crewcode">Save code</button></div>
+      <p class="sub">Crew enter this code once on their phone. Use <b>Publish to crew page</b> (▾ menu) to show them the board. Managers log in on the manager page with their own sync key.</p>
     </div>
     <p class="sub">This device: <span id="syncDev"></span></p>
   </div>
@@ -2161,7 +2170,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.0';
+  var KEY = 'crewAssigner.v1', VERSION = '3.1';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -2524,6 +2533,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     remarkFor = null; $('#dlgRemark').close(); save(); renderAll();
     toast(t ? 'Remark saved for ' + e.name + '.' : 'Remark removed.');
   }
+  function hm2(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function chipHTML(e, inStation, showSvc) {
     var b = BM[e.blockKey], col = COLORS[(b ? b.color : 0) % COLORS.length];
     var tags = '';
@@ -2535,7 +2545,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     if (e.hours) sub.push(e.hours);
     if (e.paper) sub.push('paper: ' + e.paper);
     if (e.note) sub.push(e.note);
-    var rmk = remarkOf(e);
+    var rmk = remarkOf(e), ci = checkin(e);
+    if (ci) tags += '<i class="t cin" title="Checked in by ' + esc(ci.by || '') + '">✓ ' + esc(hm2(ci.t)) + '</i>';
     var tip = e.name + (rmk ? '\n📝 ' + rmk : '') + (b ? '\n' + b.title : '') + (e.roleNote ? '\n' + e.roleNote : '') + (e.tables ? '\nTables: ' + e.tables : '') + '\n(' + e.sheet + ', row ' + e.row + ')' + (usualText(pkey(e.name)) ? '\n' + usualText(pkey(e.name)) : '');
     return '<div class="chip' + (selected.has(e.id) ? ' sel' : '') + (e.lead ? ' lead' : '') + (other.length ? ' dup' : '') + '" ' + (CANDRAG ? 'draggable="true" ' : '') + 'data-id="' + esc(e.id) + '" style="--c:' + col + '" title="' + esc(tip) + '">' +
       '<div class="l1"><span class="n">' + esc(e.name) + '</span>' + tags + '</div>' +
@@ -2946,6 +2957,49 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
        h:<date>:<service>       a finished day in the history
        rmk:<person>             a remark                                                      */
   var SYNC = null, FUTURE_KEY = 'crewAssigner.syncFuture';
+  /* ---- the board of one service in a compact form, for the crew page and the manager page */
+  function snapshot(sv, forCrew) {
+    index(); buildDup();
+    var A = (S.assigns || {})[sv] || {}, byId = {}, placedKey = {};
+    S.stations.forEach(function (s) { byId[s.id] = s; });
+    var stations = S.stations.filter(function (s) { return !s.sv || s.sv === sv; });
+    S.entries.forEach(function (e) { if (A[e.id] && byId[A[e.id]]) placedKey[pkey(e.name)] = 1; });
+    var people = [];
+    S.entries.forEach(function (e) {
+      if (S.hidden[e.id]) return;
+      var s = byId[A[e.id]];
+      if (!s && (e.lead || !inSession(e, sv) || placedKey[pkey(e.name)])) return;   /* the same person listed twice: once is enough */
+      var b = BM[e.blockKey], p = { id: e.id, n: e.name, st: s ? s.name : '', z: s ? s.zone : '', g: b ? groupName(b) : '', h: rangesOf(e, sv) };
+      if (e.role) p.r = e.role;
+      if (!forCrew && remarkOf(e)) p.rm = remarkOf(e);
+      people.push(p);
+    });
+    return {
+      iso: S.meta.iso, date: S.meta.dateText, sv: sv, svc: SVC[sv],
+      stations: stations.map(function (s) { var o = { name: s.name, zone: s.zone }; if (s.cap) o.cap = s.cap; if (s.req) o.req = 1; return o; }),
+      people: people
+    };
+  }
+  /* check-ins are made on the manager page (or from the chip menu here): { iso, breakfast: {id: {t, by}}, lunch: {…} } */
+  function checkin(e, sv) { var c = S.checkins; return c && S.meta && c.iso === S.meta.iso && c[sv || S.ui.session] ? c[sv || S.ui.session][e.id] : null; }
+  function setCheckin(id, on) {
+    var iso = S.meta && S.meta.iso; if (!iso) return;
+    if (!S.checkins || S.checkins.iso !== iso) S.checkins = { iso: iso, breakfast: {}, lunch: {} };
+    var m = S.checkins[S.ui.session] = S.checkins[S.ui.session] || {};
+    if (on) m[id] = { t: Date.now(), by: (SYNC && SYNC.config().user) || 'this device' }; else delete m[id];
+    save(); renderAll();
+  }
+  function publish() {
+    if (!S.entries.length) { toast('Open a schedule first.'); return; }
+    if (!SYNC || !SYNC.isOn()) { toast('Connect to the cloud first (cloud button), then publish.'); return; }
+    var sv = S.ui.session, snap = snapshot(sv, true);
+    snap.at = Date.now(); snap.by = SYNC.config().user || '';
+    S.pub = S.pub || {}; S.pub[S.meta.iso + ':' + sv] = snap;
+    Object.keys(S.pub).forEach(function (k) { if (k.slice(0, 10) < S.meta.iso) delete S.pub[k]; });
+    save(); SYNC.syncNow();
+    var placedN = snap.people.filter(function (p) { return p.st; }).length;
+    toast(svcLabel() + ' published to the crew page: ' + placedN + ' crew on stations.');
+  }
   function syncItems() {
     var o = {}, iso = S.meta && S.meta.iso;
     o.st = { v: S.stations, t0: S.stAt || 0 };
@@ -2963,12 +3017,19 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       o['h:' + (h.iso || h.date) + ':' + (h.sv || '')] = { v: v, t0: h.ts || 0 };
     });
     Object.keys(S.remarks || {}).forEach(function (k) { var r = S.remarks[k]; o['rmk:' + k] = { v: r, t0: r.at || 0 }; });
+    if (iso && S.entries.length) {
+      /* what the manager page shows, kept up to date with every change */
+      ['breakfast', 'lunch'].forEach(function (sv) { o['live:' + iso + ':' + sv] = { v: snapshot(sv, false), t0: S.savedAt || 0 }; });
+      if (S.checkins && S.checkins.iso === iso) ['breakfast', 'lunch'].forEach(function (sv) { var m = S.checkins[sv] || {}; Object.keys(m).forEach(function (id) { o['ci:' + iso + ':' + sv + ':' + id] = { v: m[id], t0: m[id].t || 0 }; }); });
+    }
+    Object.keys(S.pub || {}).forEach(function (k) { o['pub:' + k] = { v: S.pub[k], t0: S.pub[k].at || 0 }; });
+    if (S.crewCode) o['cfg:crew'] = { v: { code: S.crewCode.code }, t0: S.crewCode.at || 0 };
     return o;
   }
   /* only today's placements and remarks are ever removed through the cloud; old days just stay in the history */
   function syncCanDelete(k) {
     var iso = S.meta && S.meta.iso;
-    return k.indexOf('rmk:') === 0 || (!!iso && (k.indexOf('as:' + iso + ':') === 0 || k.indexOf('hid:' + iso + ':') === 0));
+    return k.indexOf('rmk:') === 0 || (!!iso && (k.indexOf('as:' + iso + ':') === 0 || k.indexOf('hid:' + iso + ':') === 0 || k.indexOf('ci:' + iso + ':') === 0));
   }
   function futureGet() { try { return JSON.parse(localStorage.getItem(FUTURE_KEY) || 'null') || { iso: '', items: {} }; } catch (e) { return { iso: '', items: {} }; } }
   function futureSet(f) { try { localStorage.setItem(FUTURE_KEY, JSON.stringify(f)); } catch (e) { } }
@@ -3032,6 +3093,16 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         S.history.push(rec); S.history.sort(function (a, b) { return (b.iso || '').localeCompare(a.iso || '') || b.ts - a.ts; });
         HX = null; applied.push(k); return;
       }
+      if (p[0] === 'ci') {
+        if (p[1] !== iso) return;
+        if (!S.checkins || S.checkins.iso !== iso) S.checkins = { iso: iso, breakfast: {}, lunch: {} };
+        var cm = S.checkins[p[2]] = S.checkins[p[2]] || {}, cid = k.slice(p.slice(0, 3).join(':').length + 1);
+        if (v) cm[cid] = v; else delete cm[cid];
+        applied.push(k); return;
+      }
+      if (p[0] === 'pub') { if (v && p[1] >= (iso || '')) { S.pub = S.pub || {}; S.pub[p[1] + ':' + p[2]] = v; applied.push(k); } return; }
+      if (k === 'cfg:crew') { if (v && v.code) { S.crewCode = { code: v.code, at: c.t }; applied.push(k); } return; }
+      if (p[0] === 'live') return;    /* made from the board itself: nothing to take in */
       if (p[0] === 'rmk') { S.remarks = S.remarks || {}; var pk = k.slice(4); if (v) S.remarks[pk] = v; else delete S.remarks[pk]; applied.push(k); return; }
     });
     function applyFutureItem(p, rest, v) { if (p[0] === 'as') applyAsItem(p[2], rest, v); else if (v) S.hidden[rest] = 1; }
@@ -3058,8 +3129,11 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     $('#syncState').innerHTML = st;
     $('#syncState').className = 'dbcard ' + (s.state === 'ok' || s.state === 'syncing' ? 'ok' : (s.state === 'off' ? '' : 'warn'));
     $('#syncConnected').hidden = !SYNC.isOn(); $('#syncSetup').hidden = SYNC.isOn();
+    $('#syncPages').hidden = !SYNC.isOn();
     $('#syncAdmin').hidden = !(SYNC.isOn() && c.admin);
     $('#syncDev').textContent = c.device;
+    if (!$('#crewCode').matches(':focus')) $('#crewCode').value = (S.crewCode && S.crewCode.code) || '';
+    $('#crewLinks').innerHTML = c.url ? 'Crew page: <b>' + esc(c.url) + '/crew</b> · Manager page: <b>' + esc(c.url) + '/manager</b>' : '';
   }
   function openSync() { $('#syncKey').value = ''; $('#syncUrl').value = ''; $('#newKeyOut').hidden = true; fillSync(); $('#dlgSync').showModal(); if (SYNC.isOn() && SYNC.config().admin) loadKeys(); }
   function loadKeys() {
@@ -3396,7 +3470,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
           '<div class="ckr ckh"><span></span><span>Crew</span><span>Station</span><span>Notes</span></div>' +
           g.rows.map(function (e) {
             var s = stationOf(e), tags = tagList(e);
-            return '<div class="ckr"><span class="bx"></span><span class="nm">' + esc(e.name) + (tags.length ? ' <i>' + esc(tags.join(', ')) + '</i>' : '') + '</span>' +
+            var cki = checkin(e);
+            return '<div class="ckr"><span class="bx">' + (cki ? '✓' : '') + '</span><span class="nm">' + esc(e.name) + (tags.length ? ' <i>' + esc(tags.join(', ')) + '</i>' : '') + '</span>' +
               '<span class="stn' + (s ? '' : ' none') + '">' + (s ? esc(s.name) : 'not placed') + '</span><span class="nt">' + esc(remarkOf(e)) + '</span></div>';
           }).join('') + '</section>';
       });
@@ -3513,6 +3588,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var e = S.entries.filter(function (z) { return z.id === id; })[0]; if (!e) return;
     var h = '';
     if (stationOf(e)) h += '<button data-ctx="un">Back to the list</button>';
+    if (S.meta && S.meta.iso) h += '<button data-ctx="ci">' + (checkin(e) ? 'Undo check-in' : 'Checked in') + '</button>';
     h += '<button data-ctx="rmk">' + (remarkOf(e) ? 'Edit remark…' : 'Add remark…') + '</button>';
     h += '<button data-ctx="hist">Work history</button>';
     h += '<button data-ctx="hide">Hide — not crew</button>';
@@ -3565,6 +3641,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       var id = $('#ctx').getAttribute('data-id'), k = ctx.getAttribute('data-ctx'); hideCtx();
       if (k === 'un') assign([id], null);
       else if (k === 'rmk') openRemark(id);
+      else if (k === 'ci') { var ce = S.entries.filter(function (z) { return z.id === id; })[0]; if (ce) setCheckin(id, !checkin(ce)); }
       else if (k === 'hist') { var he = S.entries.filter(function (z) { return z.id === id; })[0]; if (he) openCrew(pkey(he.name)); }
       else if (k === 'hide') { snap(); S.hidden[id] = 1; delete S.assign[id]; selected.delete(id); commit(); toast('Hidden from the lists', 'Undo', undo); }
       else if (k === 'del') { snap(); S.entries = S.entries.filter(function (z) { return z.id !== id; }); delete S.assign[id]; commit(); }
@@ -3619,6 +3696,12 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       }
       else if (act === 'allrooms') { S.ui.allRooms = actEl.getAttribute('data-v') === '1'; save(); $('#dlgInfo').close(); rereadLast(); }
       else if (act === 'sync') { openSync(); }
+      else if (act === 'publish') { $('#expMenu').classList.remove('open'); publish(); }
+      else if (act === 'crewcode') {
+        var cc = $('#crewCode').value.trim();
+        if (cc.length < 4) { toast('Use at least 4 letters or numbers for the crew code.'); return; }
+        S.crewCode = { code: cc, at: Date.now() }; save(); toast('Crew code saved. Crew open ' + (SYNC.config().url || location.origin) + '/crew and enter it once.');
+      }
       else if (act === 'syncconnect') {
         var u = ($('#syncUrl').value || hostedUrl()).trim(), k = $('#syncKey').value.trim();
         if (!/^https?:\/\//.test(u)) { toast('Enter the web address of your Crew Assigner site (https://…).'); return; }

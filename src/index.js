@@ -5,7 +5,7 @@
 const CORS = {
   'Access-Control-Allow-Origin': '*',               // the offline HTML file has no web address ("null" origin)
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Crew-Code',
   'Access-Control-Max-Age': '86400'
 };
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -113,16 +113,56 @@ async function admin(req, env, user, path) {
   return json({ error: 'not found' }, 404);
 }
 
+/* ---- manager page: today's board (as the app keeps it), check-ins and what is published */
+async function floor(req, env) {
+  const day = await env.DB.prepare("SELECT r FROM kv WHERE k = 'day'").first();
+  const iso = day && day.r;
+  if (!iso) return json({ now: Date.now(), iso: '', live: {}, ci: {}, pub: {} });
+  const rs = await env.DB.prepare("SELECT k, v, t FROM kv WHERE (k LIKE ? OR k LIKE ? OR k LIKE ?) AND v IS NOT NULL")
+    .bind('live:' + iso + ':%', 'ci:' + iso + ':%', 'pub:' + iso + ':%').all();
+  const out = { now: Date.now(), iso, live: {}, ci: { breakfast: {}, lunch: {} }, pub: {} };
+  for (const x of rs.results) {
+    const p = x.k.split(':');
+    if (p[0] === 'live') out.live[p[2]] = JSON.parse(x.v);
+    else if (p[0] === 'pub') { const v = JSON.parse(x.v); out.pub[p[2]] = { at: v.at, by: v.by }; }
+    else if (p[0] === 'ci') { const id = x.k.slice(p.slice(0, 3).join(':').length + 1); (out.ci[p[2]] = out.ci[p[2]] || {})[id] = JSON.parse(x.v); }
+  }
+  return json(out);
+}
+/* ---- crew page: only what a manager published, behind the crew code */
+async function crew(req, env) {
+  const url = new URL(req.url);
+  const code = String(req.headers.get('X-Crew-Code') || url.searchParams.get('code') || '').trim().toLowerCase();
+  const cfg = await env.DB.prepare("SELECT v FROM kv WHERE k = 'cfg:crew'").first();
+  const want = cfg && cfg.v ? String(JSON.parse(cfg.v).code || '').trim().toLowerCase() : '';
+  if (!want) return json({ error: 'The crew page is not set up yet.' }, 403);
+  if (!code || !eq(code, want)) { await new Promise(r => setTimeout(r, 400)); return json({ error: 'Wrong crew code.' }, 401); }
+  const rs = await env.DB.prepare("SELECT k, v FROM kv WHERE k LIKE 'pub:%' AND v IS NOT NULL ORDER BY k DESC LIMIT 6").all();
+  let iso = '';
+  const out = { now: Date.now(), services: [] };
+  for (const x of rs.results) {
+    const p = x.k.split(':');
+    if (!iso) iso = p[1];
+    if (p[1] !== iso) continue;
+    out.services.push(JSON.parse(x.v));
+  }
+  out.iso = iso;
+  out.services.sort((a, b) => (a.sv === 'breakfast' ? 0 : 1) - (b.sv === 'breakfast' ? 0 : 1));
+  return json(out);
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS ? env.ASSETS.fetch(req) : new Response('Not found', { status: 404 });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     try {
+      if (url.pathname === '/api/crew') return await crew(req, env);
       const user = await who(req, env);
       if (!user) return json({ error: 'key not accepted' }, 401);
       if (url.pathname === '/api/ping') return json({ ok: true, now: Date.now(), user: user.name, admin: user.admin });
       if (url.pathname === '/api/sync' && req.method === 'POST') return await sync(req, env, user);
+      if (url.pathname === '/api/floor') return await floor(req, env);
       if (url.pathname.startsWith('/api/keys')) return await admin(req, env, user, url.pathname);
       return json({ error: 'not found' }, 404);
     } catch (e) {

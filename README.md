@@ -23,6 +23,15 @@ INSERT OR IGNORE INTO meta (k, n) VALUES ('seq', 0);
 CREATE TABLE IF NOT EXISTS keys (token TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL, revoked INTEGER);
 ```
 
+## Crew page and manager page
+
+- **`/crew`** is for the crew. They enter the crew code once and see their station: "find your name", a list of stations, and the floor map. They only see what a manager **published**, never remarks.
+- **`/manager`** is for managers. They log in with their own sync key. It has:
+  - **Check-in:** tap a name when the person arrives. It shows who is late, and the ticks appear in Crew Assigner too.
+  - **Floor:** a time slider (opening on the current time) that shows who should be on each station at that moment and who is checked in.
+
+In Crew Assigner, set the crew code in the cloud window. Use **▾ → Publish to crew page** when the board is ready, and again after changes.
+
 **Offline file on a PC:** open `CrewAssigner.html`, tap the cloud button, and enter the site address plus your key.
 
 ## Updating
