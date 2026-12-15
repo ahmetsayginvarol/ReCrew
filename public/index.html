@@ -728,7 +728,7 @@ dialog.wide{width:min(860px,96vw)}
     <div id="syncSetup">
       <p>Connect this device to your Crew Assigner site. Every device with a key shares the same board, history, remarks and stations. Without a connection it keeps working and sends the changes later.</p>
       <label class="fld" id="syncUrlRow">Site address<input id="syncUrl" type="url" placeholder="https://crew-assigner.your-name.workers.dev" autocomplete="off"></label>
-      <label class="fld">Sync key<input id="syncKey" type="password" placeholder="ca_… (from your admin)" autocomplete="off"></label>
+      <label class="fld">Sync key<input id="syncKey" type="text" placeholder="ca_… or your admin key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="-webkit-text-security:disc"></label>
       <div class="dbbtns"><button type="button" class="btn primary" data-act="syncconnect">Connect</button></div>
     </div>
     <div id="syncConnected" class="dbbtns"><button type="button" class="btn" data-act="syncnow">Sync now</button><button type="button" class="btn" data-act="syncoff">Turn off on this device</button></div>
