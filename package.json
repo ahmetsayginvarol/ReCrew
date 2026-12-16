@@ -1,11 +1,12 @@
 {
-  "name": "crew-assigner-cloud",
+  "name": "crew-assigner",
   "private": true,
-  "type": "module",
+  "description": "Crew Assigner: assign dining room crew from the daily schedule to stations (offline single-file app)",
   "scripts": {
-    "deploy": "wrangler deploy"
+    "build": "node build.js"
   },
-  "devDependencies": {
-    "wrangler": "^4.173.1"
+  "dependencies": {
+    "pdfjs-dist": "^3.11.174",
+    "xlsx": "^0.18.5"
   }
 }

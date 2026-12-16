@@ -1,0 +1,46 @@
+import sys
+from playwright.sync_api import sync_playwright
+res=[]
+def ok(n,c): res.append(bool(c)); print(('PASS ' if c else 'FAIL ')+n)
+URL='file:///home/claude/build/dist/CrewAssigner.html'
+with sync_playwright() as p:
+    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+    pg=b.new_context(viewport={'width':1440,'height':900}).new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
+    pg.goto(URL); pg.set_input_files('#fileIn','/home/claude/build/test/fixtures/dec6_2630.xlsx'); pg.wait_for_timeout(1200); pg.click('#dlgSession [data-ses=lunch]'); pg.wait_for_timeout(200)
+    pg.click('[data-act=stations]') if pg.locator('[data-act=stations]').count() else None
+    t=pg.input_value('#stText')
+    t=t.replace('Greeter','Greeter *').replace('ST 3-4','ST 3-4* | 2').replace('Coffee Brew','Coffee Brew ★')
+    pg.fill('#stText',t); pg.locator('#dlgStations button.primary').first.click(); pg.wait_for_timeout(200)
+    st=pg.evaluate("window.__crew.state.stations")
+    req=sorted(s['name'] for s in st if s.get('req'))
+    ok('star read as "must have someone" (%s)'%req, req==['Coffee Brew','Greeter','ST 3-4'])
+    ok('star not part of the name, cap kept', [s['cap'] for s in st if s['name']=='ST 3-4']==[2])
+    pg.click('[data-act=stations]'); ok('list shows the star again', 'Greeter *' in pg.input_value('#stText') and 'ST 3-4 * | 2' in pg.input_value('#stText')); pg.locator('#dlgStations button').filter(has_text='Cancel').first.click() if pg.locator('#dlgStations button', has_text='Cancel').count() else pg.evaluate("document.getElementById('dlgStations').close()")
+    card=lambda n: pg.locator('.st', has=pg.locator('.nm', has_text=n)).first
+    ok('3 stations blinking', pg.locator('#board .st.need').count()==3 and 'need' in card('Greeter').get_attribute('class'))
+    anim=pg.evaluate("getComputedStyle(document.querySelector('.st.need')).animationName")
+    ok('it really animates', anim=='needblink')
+    # print warning
+    pg.evaluate("()=>{window.print=()=>{}}")
+    pg.click('[data-act=exportmenu]'); pg.click('[data-act=print]'); pg.wait_for_timeout(150)
+    ok('warning before printing lists them', pg.evaluate("document.getElementById('dlgNeed').open") and pg.locator('#needList li').count()==3 and not pg.evaluate("document.getElementById('dlgPrint').open"))
+    pg.click('[data-act=needfix]'); pg.wait_for_timeout(200)
+    ok('"Go back" closes it, print not opened', not pg.evaluate("document.getElementById('dlgNeed').open") and not pg.evaluate("document.getElementById('dlgPrint').open"))
+    pg.locator('#pool .chip').first.drag_to(card('Greeter')); pg.wait_for_timeout(150)
+    ok('filled station stops blinking', 'need' not in card('Greeter').get_attribute('class') and pg.locator('#board .st.need').count()==2)
+    pg.click('[data-act=view][data-v=map]'); pg.wait_for_timeout(200)
+    ok('map: empty required areas blink (incl. curved ST 3-4)', pg.locator('.mz.need').count()==2 and pg.locator('.cz.s-need').count()==1)
+    pg.screenshot(path='/home/claude/build/test/shots/REQ_map.png')
+    pg.click('[data-act=exportmenu]'); pg.click('[data-act=print]'); pg.wait_for_timeout(150); pg.click('[data-act=needprint]'); pg.wait_for_timeout(150)
+    ok('"Print anyway" goes on to the print window', pg.evaluate("document.getElementById('dlgPrint').open"))
+    pg.evaluate("document.getElementById('dlgPrint').close()")
+    for n in ['Coffee Brew','ST 3-4']: pg.locator('#pool .chip').first.drag_to(pg.locator('.st', has=pg.locator('.nm', has_text=n)).first)
+    pg.click('[data-act=exportmenu]'); pg.click('[data-act=print]'); pg.wait_for_timeout(150)
+    ok('all filled: no warning, straight to print', pg.evaluate("document.getElementById('dlgPrint').open") and not pg.evaluate("document.getElementById('dlgNeed').open"))
+    pg.evaluate("document.getElementById('dlgPrint').close()")
+    pg.reload(); pg.wait_for_timeout(700)
+    if pg.evaluate("document.getElementById('dlgSession').open"): pg.click('#dlgSession [data-ses=lunch]')
+    ok('setting survives a restart', len([s for s in pg.evaluate("window.__crew.state.stations") if s.get('req')])==3)
+    ok('no errors', not errs); print(errs)
+    b.close()
+print('ALL OK' if all(res) else 'SOME FAILED'); sys.exit(0 if all(res) else 1)

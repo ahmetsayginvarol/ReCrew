@@ -1,0 +1,40 @@
+import json
+from playwright.sync_api import sync_playwright
+X='/mnt/user-data/uploads/2e4e61cd-IP_MDR_schedules.xlsx'
+res=[]
+def ok(n,c): res.append(bool(c)); print(('PASS ' if c else 'FAIL ')+n)
+def names(pg): return pg.locator('.st .st-h .nm').all_inner_texts()
+def load(pg,ses):
+    pg.set_input_files('#fileIn',X); pg.wait_for_timeout(700)
+    if pg.evaluate("document.getElementById('dlgSession').open"): pg.click(f'#dlgSession [data-ses={ses}]')
+with sync_playwright() as p:
+    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+    pg=b.new_context(viewport={'width':1366,'height':900}).new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
+    pg.goto('file:///home/claude/build/dist/CrewAssigner.html'); load(pg,'breakfast')
+    n=names(pg); i=n.index('Line IC')
+    ok('breakfast: Omelette + Danish right after Line IC in BUFFET', n[i+1:i+3]==['Omelette','Danish'] and len(n)==21)
+    ok('...shown under BUFFET', 'Omelette' in pg.locator('.zone', has=pg.locator('h3', has_text='BUFFET')).inner_text())
+    pg.locator('#pool .chip').first.drag_to(pg.locator('.st', has=pg.locator('.nm', has_text='Omelette')))
+    pg.click('#sesSwitch [data-ses=lunch]'); n=names(pg)
+    ok('lunch: no Omelette / Danish (19 stations)', 'Omelette' not in n and 'Danish' not in n and len(n)==19)
+    pg.evaluate("window.__crew.sheet({})"); ok('lunch crew sheet has no Omelette', 'Omelette' not in pg.inner_text('#printSheet'))
+    pg.click('#sesSwitch [data-ses=breakfast]'); pg.evaluate("window.__crew.sheet({})")
+    ok('breakfast crew sheet shows Omelette with its person', pg.locator('#printSheet .ps', has=pg.locator('.ps-h b', has_text='Omelette')).locator('li').count()==1)
+    pg.click('[data-act=stations]'); t=pg.input_value('#stText')
+    ok('station list reads "Omelette (breakfast only)"', 'Omelette (breakfast only)' in t and 'Danish (breakfast only)' in t); pg.click('#dlgStations .btn >> nth=0')
+    # someone who already had the 17 stations saved (older version)
+    pg2=b.new_context(viewport={'width':1366,'height':900}).new_page(); pg2.on('pageerror',lambda e:errs.append(str(e)))
+    pg2.goto('file:///home/claude/build/dist/CrewAssigner.html'); load(pg2,'breakfast'); pg2.wait_for_timeout(400)
+    old=pg2.evaluate("(()=>{const s=JSON.parse(localStorage.getItem('crewAssigner.v1'));s.stations=s.stations.filter(x=>!/^(Omelette|Danish)$/.test(x.name)).map(x=>{delete x.sv;return x});delete s.stMig2;localStorage.setItem('crewAssigner.v1',JSON.stringify(s));return s.stations.length})()")
+    pg2.reload(); pg2.wait_for_timeout(500)
+    if pg2.evaluate("document.getElementById('dlgSession').open"): pg2.click('#dlgSession [data-ses=breakfast]')
+    n=names(pg2); i=n.index('Line IC')
+    ok(f'existing {old}-station setup gets them added once', n[i+1:i+3]==['Omelette','Danish'] and len(n)==21)
+    pg2.reload(); pg2.wait_for_timeout(300)
+    ok('not added twice after restart', len([x for x in pg2.evaluate('window.__crew.state.stations') if x['name']=='Omelette'])==1)
+    # editing: a lunch-only station via the text
+    pg.click('[data-act=stations]'); pg.fill('#stText', pg.input_value('#stText')+'\nSoup (lunch only)'); pg.click('#stSave'); pg.wait_for_timeout(200)
+    ok('custom "(lunch only)" station hidden at breakfast', 'Soup' not in names(pg))
+    pg.click('#sesSwitch [data-ses=lunch]'); ok('...and shown at lunch', 'Soup' in names(pg))
+    ok('no JS errors', not errs); print(errs[:3]); b.close()
+print(sum(res),'/',len(res))

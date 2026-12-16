@@ -1,39 +1,35 @@
-# ReCrew – Crew Assigner, cloud edition
+# Crew Assigner (offline branch)
 
-The Crew Assigner app (`public/index.html`), a small sync server (`src/index.js`) and its shared database (Cloudflare D1). The offline HTML file, this website and phones all share one board, history, remarks and stations. Every copy keeps working without internet.
+Crew Assigner reads the daily dining-crew schedule (.xls/.xlsx/.csv/.pdf) and lets managers place crew on stations by drag and drop (or tap on a phone). It prints crew sheets, a floor map and a check-off list, keeps a work history per person, and saves to a JSON database file.
+
+This branch holds the **source of the offline single-file app**. The online parts (Cloudflare Worker, crew and manager pages) are on `main`.
 
 © All rights reserved · Created by Ahmet Saygin VAROL
 
-## Setup (phone friendly, about 10 minutes)
+## Build
 
-Tip: if the Cloudflare dashboard feels cramped on the phone, switch the browser to **Desktop site**.
-
-1. **Create the database.** In the Cloudflare dashboard, go to **Storage & Databases → D1 → Create database**. Name it `crew-assigner-db` and copy its **Database ID**.
-2. **Database ID** is already in `wrangler.toml`.
-3. **Create the tables.** In the database, open **Console**, paste the SQL below and run it once.
-4. **Deploy from this repository.** Go to **Workers & Pages → Create application → Import a repository** and pick `ReCrew`. Keep the default deploy command (`npx wrangler deploy`) and deploy.
-5. **Set the admin key.** In the new Worker, go to **Settings → Variables and Secrets → Add**. Choose type **Secret**, name `ADMIN_KEY`, and enter your private password as the value. Never put this key in the repository.
-6. **Connect.** Open the `…workers.dev` address, tap the **cloud** button, enter the admin key and tap **Connect**. Create a key for each manager in the same window.
-
-```sql
-CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, r TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL, d TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS kv_seq ON kv(seq);
-CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, n INTEGER NOT NULL);
-INSERT OR IGNORE INTO meta (k, n) VALUES ('seq', 0);
-CREATE TABLE IF NOT EXISTS keys (token TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL, revoked INTEGER);
 ```
+npm install
+npm run build
+```
+This writes `dist/CrewAssigner.html`: one self-contained file with every library inlined, which works with no internet. `dist/Open Crew Assigner.bat` opens it as an app window in Edge on Windows.
 
-## Crew page and manager page
+## Source
 
-- **`/crew`** is for the crew. They enter the crew code once and see their station: "find your name", a list of stations, and the floor map. They only see what a manager **published**, never remarks.
-- **`/manager`** is for managers. They log in with their own sync key. It has:
-  - **Check-in:** tap a name when the person arrives. It shows who is late, and the ticks appear in Crew Assigner too.
-  - **Floor:** a time slider (opening on the current time) that shows who should be on each station at that moment and who is checked in.
+| File | What it does |
+|---|---|
+| `src/parser.js` | Reads messy schedule workbooks: page halves, group headers with times, numbered names, leads, roles, label-left shifts, formulas and stale values, hidden rows, crossed-out names, older-day sheets, two people in one cell, CAPITAL names, many time formats. Returns entries + blocks + meta + warnings. |
+| `src/pdfsheet.js` | Turns a PDF export of the schedule back into a sheet grid (text + table lines) for the same parser. |
+| `src/app.js` | The app: services (breakfast/lunch), sessions, stations, drag/tap placement, history and Repeat, remarks, must-staff stations (`*`), time-frame strip per station, floor map view, printouts, Excel export. |
+| `src/floormap.js` | The dining room drawing and the position of each station on it. |
+| `src/db.js` | The JSON database file (File System Access API; manual download/open on phones). |
+| `src/sync.js` | Optional cloud sync engine, used with the Worker on `main`. Inactive until connected. |
+| `src/app.html`, `src/app.css` | Markup and styles. |
+| `build.js` | Inlines everything into `dist/CrewAssigner.html`. |
 
-In Crew Assigner, set the crew code in the cloud window. Use **▾ → Publish to crew page** when the board is ready, and again after changes.
+## Tests
 
-**Offline file on a PC:** open `CrewAssigner.html`, tap the cloud button, and enter the site address plus your key.
+- **Browser tests:** Playwright (Python) against `dist/CrewAssigner.html`, e.g. `python3 test/release_test.py`.
+- **Parser tests:** Node scripts, e.g. `node test/audit.js <schedule.xlsx>` lists anything that looks like a name but wasn't read. `test/parser_robust_test.sh` checks the reader against messy variants of real files.
 
-## Updating
-
-Replace `public/index.html` with the new `CrewAssigner.html` and push. Cloudflare redeploys by itself. If a version ever changes the database tables, its notes say which SQL to run in the D1 console. Deploys do not change the tables.
+Real schedules contain crew names, so they are **not** in this public repository. Put your own files in `test/fixtures/` (ignored by git) and adjust the paths at the top of the tests. Some tests still point to the original development paths.
