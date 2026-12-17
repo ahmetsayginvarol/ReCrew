@@ -25,6 +25,16 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - click a bar for exact times, lead, note or a change of duty;
   - a headcount curve per duty, with its target line;
   - a new day starts empty, or from another day's team with the right sea/port times.
+- **MDR stations:** the breakfast station chart, in the layout used on board: ST # | tables | two names, CLOSED in grey.
+  - Templates → "MDR stations": the list of stations and their tables, with colours (blue, yellow …), and rows like PASTRY, TOAST, STBY / SET-UP and HOST. Templates → duties: tick "Stations" for the duty that has the chart (BREAKFAST MDR to start with).
+  - On the board, switch **Timeline | Stations**. Only the crew on that duty are offered. Drag a name onto a place, tap a name and then a place, or pick from the list in each place. Picking someone already placed moves them, and whoever was there takes their old place. "Also here" gives a second place (e.g. a station, then pastry).
+  - A name dragged from the crew list joins the duty and gets the place in one step.
+  - Tick "closed" to close a station for the day. Leads appear on the ST # line (set "Leads this group" on the Timeline).
+  - Notes (amber, not errors): people on the duty without a station, open stations with nobody, someone on two places.
+  - A new day made from another day's team keeps its chart. Anyone taken off the duty loses their place.
+  - Print and Excel put the chart in the left half of the MDR page and the other MDR groups on the right. Until someone has a station, the duty prints as a plain list. Anyone still without a station goes on rows with no number under the stations, as on board.
+  - Like a schedule from the ship, Crew Assigner treats a chart with stations as another dining room and leaves it out (or reads it, with each person's station, if asked to read every room).
+  - Importing a schedule reads the chart too, closed stations included, and can take the file's stations and tables as the station list.
 - **Checks** (live, red): MLC 2006 A2.3 rest and availability.
   - Rest: 10 h in any rolling 24 h, 77 h in any 7 days, at most 2 rest periods with one of at least 6 h, at most 14 h between rest periods. A break under 60 minutes is not rest.
   - The week before and after each day is taken into account.
@@ -56,8 +66,9 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
   - master-list import and re-import;
   - name matching;
   - the day checks;
-  - the Excel export, read back with Crew Assigner's `src/parser.js` and imported back into the Scheduler.
-- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, make a new day, reload.
+  - the Excel export, read back with Crew Assigner's `src/parser.js` and imported back into the Scheduler;
+  - the station chart: placing, swapping, closing, carrying to a new day, the Excel layout, Crew Assigner's reading of it, and the import (a real schedule is tested too when one is in `fixtures/real/`).
+- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload.
 - **Test files:** `make-fixtures.js` writes made-up files in the shape of the real ones to `scheduler/test/fixtures/` (not in git). Real schedules contain names, so they stay out of the repository too. Put them in the same folder.
 
 ## Source

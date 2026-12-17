@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var T = RS.time, N = RS.names, MS = RS.master, M = RS.model, L = RS.layout, STORE = RS.store;
-  var S = null, ui = { tab: 'board', iso: T.today(), sel: null, search: '', onlyFree: true }, undoStack = [], saveTimer = null;
+  var S = null, ui = { tab: 'board', iso: T.today(), sel: null, search: '', onlyFree: true, view: 'timeline' }, undoStack = [], saveTimer = null;
   var COLORS = ['#0c7a8c', '#7c3aed', '#c2410c', '#15803d', '#be185d', '#1d4ed8', '#a16207', '#0f766e', '#9333ea', '#b91c1c', '#4d7c0f', '#475569'];
 
   function $(s, el) { return (el || document).querySelector(s); }
@@ -17,6 +17,7 @@
   function change(fn, quiet) {
     undoStack.push(JSON.stringify(S)); if (undoStack.length > 40) undoStack.shift();
     fn();
+    if (S.days[ui.iso]) M.tidyStations(S, ui.iso);
     save(); render();
     if (!quiet) $('#btnUndo').disabled = false;
   }
@@ -64,7 +65,66 @@
     var g = $('#centre');
     g.style.setProperty('--hour', (60 / span() * 100) + '%');
     g.style.setProperty('--hour0', ((60 - S.settings.view.from % 60) % 60 / span() * 100) + '%');
-    renderDutyBar(); renderGantt(); renderIssues();
+    /* Timeline, or the station chart of a duty that has one */
+    var sd = M.stationDuties(S, ui.iso);
+    if (ui.view !== 'timeline' && !sd.some(function (x) { return x.id === ui.view; })) ui.view = 'timeline';
+    $('#viewBar').hidden = !sd.length;
+    $('#viewBar').innerHTML = '<div class="seg"><button type="button" data-act="view" data-v="timeline" class="' + (ui.view === 'timeline' ? 'on' : '') + '">Timeline</button>' +
+      sd.map(function (x) { var c = M.chart(S, ui.iso, x.id); return '<button type="button" data-act="view" data-v="' + x.id + '" class="' + (ui.view === x.id ? 'on' : '') + '">Stations · ' + esc(x.name) + (c.free.length ? ' <span class="tag warn">' + c.free.length + ' to place</span>' : '') + '</button>'; }).join('') + '</div>';
+    var st = ui.view !== 'timeline';
+    $('#dutyBar').hidden = st; $('#gantt').hidden = st; $('#stations').hidden = !st;
+    if (st) renderStations(ui.view); else { renderDutyBar(); renderGantt(); }
+    renderIssues();
+  }
+
+  /* ---- the station chart: ST # | tables | two names, as printed ---- */
+  function renderStations(dutyId) {
+    var d = day(), x = S.duties[dutyId], c = M.chart(S, ui.iso, dutyId);
+    var hours = T.rangesText(x.ranges[d.kind]);
+    var nonLeads = Object.keys(c.on).filter(function (cid) { return !c.on[cid].lead; }).sort(function (a, b) { return name(a).localeCompare(name(b)); });
+    function opts(cur) {
+      var o = '<option value="">—</option>';
+      if (cur) o += '<option value="' + cur + '" selected>' + esc(name(cur)) + '</option>';
+      var free = c.free.filter(function (k) { return k !== cur; }), placed = nonLeads.filter(function (k) { return k !== cur && c.placed[k]; });
+      if (free.length) o += '<optgroup label="No station yet">' + free.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
+      if (placed.length) {
+        o += '<optgroup label="Move here (swap)">' + placed.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + ' — ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
+        o += '<optgroup label="Also here (a second place)">' + placed.map(function (k) { return '<option value="+' + k + '">' + esc(name(k)) + ' + ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
+      }
+      return o;
+    }
+    var rows = c.rows.map(function (r) {
+      var sid = r.station.id, tint = r.station.tint ? ' style="background:#' + esc(r.station.tint) + '"' : '';
+      var slots = r.closed ? '<td class="sl" colspan="2">CLOSED</td>' : [0, 1].map(function (i) {
+        var cur = r.crew[i];
+        return '<td class="sl' + (cur ? ' filled' : '') + '" data-sdrop="' + sid + ':' + i + '"' + tint + '><select data-slot="' + sid + ':' + i + '" aria-label="' + esc((r.station.label || 'Row') + ' place ' + (i + 1)) + '">' + opts(cur) + '</select></td>';
+      }).join('');
+      return '<tr class="' + (r.closed ? 'closed' : '') + '"><td class="lb"' + tint + '>' + esc(r.station.label) + '</td><td class="tb"' + tint + '>' + esc(r.station.tables) + '</td>' + slots +
+        '<td class="cl"><label title="Closed today"><input type="checkbox" data-closed="' + sid + '"' + (r.closed ? ' checked' : '') + '> closed</label></td></tr>';
+    }).join('');
+    $('#stations').innerHTML = '<div class="sthead"><h2>' + esc(x.name + ' ' + hours) + '</h2><span class="muted">' + nonLeads.length + ' crew · ' +
+      c.rows.filter(function (r) { return r.closed; }).length + ' closed · Stations and tables are set in Templates</span></div>' +
+      '<div class="free"><b>' + (c.free.length ? c.free.length + ' without a station' : '✓ Everyone has a station') + '</b>' +
+      '<span class="muted" style="font-size:12px"> — drag a name onto a place, tap a name then a place, or pick from the lists. Names dropped from the left join ' + esc(x.name) + '.</span>' +
+      (c.free.length ? '<div class="schips">' + c.free.map(function (k) { return '<span class="schip' + (ui.sel === k ? ' sel' : '') + '" draggable="true" data-schip="' + k + '">' + esc(name(k)) + '</span>'; }).join('') + '</div>' : '') + '</div>' +
+      '<table class="stc"><thead><tr><th>ST #</th><th>Tables</th><th colspan="2">' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted" style="font-weight:400">Leads show here (tick “Leads this group” on the Timeline)</span>') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+    $('#dayArea').classList.toggle('target-hint', !!ui.sel);
+  }
+  /* place a person on a slot; someone not on the duty joins it first */
+  function placeAt(slotKey, cid, second) {
+    var p = slotKey.split(':'), dutyId = ui.view, d = day(), x = S.duties[dutyId];
+    if (!x || !S.crew[cid]) return;
+    var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; });
+    if (!on) {
+      if (!M.available(S, S.crew[cid], ui.iso).ok) { toast(name(cid) + ' is not available on this day.'); return; }
+      if (!(x.ranges[d.kind] || []).length) { toast(x.name + ' has no times for a ' + d.kind + ' day. Set them in Templates.'); return; }
+    }
+    change(function () {
+      if (!on) M.addAssign(S, ui.iso, cid, dutyId);
+      M.place(S, ui.iso, dutyId, p[0], +p[1], cid, !second);
+      ui.sel = null;
+    });
+    if (!on) toast(name(cid) + ' → ' + x.name + ' and placed.');
   }
 
   function renderEmpty() {
@@ -346,6 +406,15 @@
       return '<div class="pp">' + s.halves.map(function (gs) {
         return '<div class="ph"><div class="pt">' + esc(s.title) + '</div><div class="pd"><span>' + esc(s.date) + '</span><span>' + esc((s.port ? s.port + ' · ' : '') + s.kind) + '</span></div>' +
           gs.map(function (g) {
+            if (g.chart) {
+              var lp = g.leadPair, lrows = '';
+              for (var i = 0; i < Math.max(2, lp.length); i += 2) lrows += '<tr><td class="l">' + (i ? '' : 'ST #') + '</td><td class="t"></td><td' + (lp[i] ? ' class="ld"' : '') + '>' + esc(lp[i] || '') + '</td><td' + (lp[i + 1] ? ' class="ld"' : '') + '>' + esc(lp[i + 1] || '') + '</td></tr>';
+              return '<div class="pg"><div class="gh">' + esc(g.header) + '</div><table class="pst">' + lrows + g.stations.map(function (x) {
+                var bg = x.tint ? ' style="background:#' + esc(x.tint) + '"' : '';
+                return '<tr><td class="l"' + bg + '>' + esc(x.label) + '</td><td class="t"' + bg + '>' + esc(x.tables) + '</td>' +
+                  (x.closed ? '<td class="x">CLOSED</td><td class="x">CLOSED</td>' : '<td' + bg + '>' + esc(x.names[0]) + '</td><td' + bg + '>' + esc(x.names[1]) + '</td>') + '</tr>';
+              }).join('') + '</table></div>';
+            }
             return '<div class="pg">' + g.leads.map(function (l) { return '<div class="ld">' + esc(l.text) + '</div>'; }).join('') + '<div class="gh">' + esc(g.header) + '</div>' +
               g.rows.map(function (r) { return '<div class="nr"><span>' + r.n + '</span><span>' + esc(r.text) + '</span></div>'; }).join('') + '</div>';
           }).join('') + '<div class="pf">Subject to change · 24-hour ship time</div></div>';
@@ -384,7 +453,9 @@
   }
   function importSchedule(file) {
     readBook(file, function (wb) {
-      var res = CrewParser.parseWorkbook(XLSX, wb);
+      /* every room is read: the MDR's station chart is ours to plan */
+      var res = CrewParser.parseWorkbook(XLSX, wb, { allRooms: true });
+      res.charts = M.readCharts(XLSX, wb, res);
       if (!res.entries.length) { toast('No crew names found in this file.', 5000); return; }
       reviewImport(res, {}, file.name);
     });
@@ -407,6 +478,14 @@
       '<p><b>' + matched + '</b> name' + (matched === 1 ? '' : 's') + ' matched to the crew list. ' + (ask.length ? '<b>' + ask.length + '</b> to confirm:' : 'Nothing to confirm.') + '</p>' +
       (ask.length ? '<div class="list">' + rows + '</div>' : '') +
       (plan.newDuties.length ? '<div class="sect">New duties (added to the templates)</div><div class="list">' + plan.newDuties.map(function (x) { return '<div>' + esc(x.sheet) + ' · <b>' + esc(x.name) + '</b> ' + esc(T.rangesText(x.ranges)) + '</div>'; }).join('') + '</div>' : '') +
+      plan.groups.filter(function (g) { return g.chart; }).map(function (g) {
+        var x = S.duties[g.dutyId] || plan.newDuties.filter(function (n) { return n.id === g.dutyId; })[0];
+        var dr = x ? (x.ranges[plan.kind] || x.ranges) : [];
+        return '<div class="sect">Station chart</div><p style="margin:4px 0">“' + esc(g.title) + '” → <b>' + esc(x ? x.name : '') + '</b> · ' + g.chart.length + ' rows, ' + g.chart.filter(function (r) { return r.closed; }).length + ' closed.' +
+          (g.start != null && S.duties[g.dutyId] && dr.length && dr[0][0] !== g.start ? ' <span class="tag warn">The file says ' + T.fmt(g.start) + '; ' + esc(x.name) + ' starts ' + T.fmt(dr[0][0]) + ' in Templates</span>' : '') +
+          (g.start != null && !S.duties[g.dutyId] ? ' <span class="tag warn">Only a start time in the file: ' + T.fmt(g.start) + ', 4 hours assumed. Check it in Templates.</span>' : '') + '</p>' +
+          (plan.chartDiffers ? '<label class="f"><input type="checkbox" id="imChart" checked> Use this file\'s ' + g.chart.filter(function (r) { return r.label || r.tables; }).length + ' stations and tables as the station list (Templates)</label>' : '');
+      }).join('') +
       (res.warnings.length ? '<details style="margin-top:10px"><summary class="muted">' + res.warnings.length + ' note' + (res.warnings.length > 1 ? 's' : '') + ' from the reader</summary><ul>' + res.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : ''),
       [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Import', cls: 'primary' }],
       function (act) {
@@ -415,6 +494,7 @@
         if (iso !== plan.iso || kind !== plan.kind) { reviewImport(res, { iso: iso, kind: kind }, fname); return; }
         var decide = {};
         $$('select[data-nm]').forEach(function (s) { decide[ask[+s.getAttribute('data-nm')]] = s.value; });
+        decide.__useChart = !!($('#imChart') && $('#imChart').checked);
         closeDlg();
         change(function () { plan.port = port; M.applyImport(S, plan, decide); ui.iso = plan.iso; ui.tab = 'board'; });
         toast('Imported ' + day().assigns.length + ' places on ' + T.dateText(plan.iso) + '.');
@@ -529,7 +609,7 @@
     $('#tab-templates').innerHTML = '<h1>Templates</h1><p class="sub">Duties with their times on sea days and port days. A duty with no times for a kind of day does not run then. ' +
       'Targets draw the line on the headcount curves. Write times in 24 hours; two parts with &amp;, e.g. 09:30-11:00 &amp; 11:30-16:00.</p>' +
       '<div class="toolbar"><button class="sbtn primary" data-act="addduty">Add a duty</button></div>' +
-      '<table class="grid"><thead><tr><th></th><th>Duty (as printed)</th><th>Sheet</th><th>Sea day times</th><th>Port day times</th><th>Target sea</th><th>Target port</th><th>Print on</th><th></th></tr></thead><tbody>' +
+      '<table class="grid"><thead><tr><th></th><th>Duty (as printed)</th><th>Sheet</th><th>Sea day times</th><th>Port day times</th><th>Target sea</th><th>Target port</th><th>Print on</th><th title="Crew on this duty get stations from the chart below">Stations</th><th></th></tr></thead><tbody>' +
       ds.map(function (d, i) {
         function times(kind) { return '<input type="text" data-dt="' + d.id + '" data-kind="' + kind + '" value="' + esc(T.rangesText(d.ranges[kind])) + '" placeholder="not on ' + kind + ' days">'; }
         return '<tr><td><span class="sw" style="background:' + COLORS[i % COLORS.length] + ';display:inline-block"></span></td><td><input type="text" data-dn="' + d.id + '" value="' + esc(d.name) + '"></td>' +
@@ -537,9 +617,25 @@
           '<td>' + times('sea') + '</td><td>' + times('port') + '</td>' +
           '<td><input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="sea" value="' + (d.target.sea || '') + '"></td><td><input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="port" value="' + (d.target.port || '') + '"></td>' +
           '<td><select data-dh="' + d.id + '"><option value="0"' + (!d.half ? ' selected' : '') + '>Either half</option><option value="1"' + (d.half === 1 ? ' selected' : '') + '>Left half</option><option value="2"' + (d.half === 2 ? ' selected' : '') + '>Right half</option></select></td>' +
+          '<td style="text-align:center"><input type="checkbox" data-dst="' + d.id + '"' + (d.stations ? ' checked' : '') + ' title="Station chart for this duty"></td>' +
           '<td class="row-actions"><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="-1" title="Up"' + (i ? '' : ' disabled') + '>↑</button><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="1" title="Down"' + (i < ds.length - 1 ? '' : ' disabled') + '>↓</button><button class="sbtn danger" type="button" data-deld="' + d.id + '" title="Delete">×</button></td></tr>';
       }).join('') + '</tbody></table>' +
+      stationsCard() +
       '<div class="card" style="margin-top:16px"><h2>Sheet titles</h2><div class="form">' + Object.keys(S.settings.sheets).map(function (k) { return '<label>' + k + ' sheet title</label><input type="text" data-sheet="' + k + '" value="' + esc(S.settings.sheets[k]) + '">'; }).join('') + '</div></div>';
+  }
+
+  var TINTS = [['', 'None'], ['DEEBF7', 'Blue'], ['FFFFCC', 'Yellow'], ['E2EFDA', 'Green'], ['FCE4D6', 'Orange']];
+  function stationsCard() {
+    var l = S.stations || [];
+    return '<div class="card" style="margin-top:16px"><h2>MDR stations</h2><p class="muted" style="margin:0 0 8px;font-size:12.5px">Printed in this order as ST # | tables | two names. Rows like PASTRY, HOST or STBY have no tables. ' +
+      'Duties ticked under “Stations” above get this chart on the board (Timeline | Stations).</p>' +
+      '<table class="grid"><thead><tr><th>ST #</th><th>Tables</th><th>Colour</th><th></th></tr></thead><tbody>' +
+      l.map(function (x, i) {
+        return '<tr><td><input type="text" data-sf="label" data-si="' + i + '" value="' + esc(x.label) + '" style="width:200px"></td><td><input type="text" data-sf="tables" data-si="' + i + '" value="' + esc(x.tables) + '" style="width:300px"></td>' +
+          '<td><select data-sf="tint" data-si="' + i + '"' + (x.tint ? ' style="background:#' + esc(x.tint) + '"' : '') + '>' + TINTS.map(function (t) { return '<option value="' + t[0] + '"' + (x.tint === t[0] ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') +
+          (TINTS.some(function (t) { return t[0] === x.tint; }) ? '' : '<option value="' + esc(x.tint) + '" selected>#' + esc(x.tint) + '</option>') + '</select></td>' +
+          '<td class="row-actions"><button class="sbtn" type="button" data-smv="' + i + '" data-dir="-1" title="Up"' + (i ? '' : ' disabled') + '>↑</button><button class="sbtn" type="button" data-smv="' + i + '" data-dir="1" title="Down"' + (i < l.length - 1 ? '' : ' disabled') + '>↓</button><button class="sbtn danger" type="button" data-sdel="' + i + '" title="Delete">×</button></td></tr>';
+      }).join('') + '</tbody></table><div class="toolbar" style="margin-top:8px"><button class="sbtn" data-act="addstation">Add a station</button></div></div>';
   }
 
   /* ---------------- rules ---------------- */
@@ -590,7 +686,7 @@
 
   /* ---------------- events ---------------- */
   function onClick(e) {
-    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew]');
+    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel]');
     if (!t) { $('#menu').classList.remove('open'); return; }
     if (t.hasAttribute('data-dlg')) { if (dlgHandler) dlgHandler(t.getAttribute('data-dlg')); return; }
     if (t.hasAttribute('data-tab')) { ui.tab = t.getAttribute('data-tab'); render(); return; }
@@ -607,7 +703,14 @@
     if (act === 'importmaster') { $('#fileMaster').value = ''; $('#fileMaster').click(); return; }
     if (act === 'backup') return backup();
     if (act === 'restore') { $('#fileBackup').value = ''; $('#fileBackup').click(); return; }
-    if (act === 'showme') { var p = ui.issueOrder[+t.getAttribute('data-i')]; if (p) showMe(p); return; }
+    if (act === 'showme') {
+      var p = ui.issueOrder[+t.getAttribute('data-i')]; if (!p) return;
+      if (p.duty && /station/.test(p.rule)) { ui.view = p.duty; renderBoard(); return; }
+      if (ui.view !== 'timeline') { ui.view = 'timeline'; renderBoard(); }
+      showMe(p); return;
+    }
+    if (act === 'view') { ui.view = t.getAttribute('data-v'); ui.sel = null; renderBoard(); return; }
+    if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
     if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = { id: id, name: 'NEW DUTY', sheet: 'MDR', ranges: { sea: [], port: [] }, target: { sea: 0, port: 0 }, order: M.dutyList(S).length, half: 0 }; }); return; }
     if (act === 'addcrew') {
       var nm = prompt('Name, written as "Surname, Given names":'); if (!nm || !nm.trim()) return;
@@ -633,10 +736,21 @@
       if (t.classList.contains('na')) { toast(name(t.getAttribute('data-crew')) + ' is not available on this day.'); return; }
       ui.sel = ui.sel === t.getAttribute('data-crew') ? null : t.getAttribute('data-crew');
       renderCrewList(); $('#dayArea').classList.toggle('target-hint', !!ui.sel);
-      if (ui.sel) toast('Now tap a duty for ' + name(ui.sel) + '.', 2000);
+      if (ui.sel) toast('Now tap ' + (ui.view === 'timeline' ? 'a duty' : 'a place') + ' for ' + name(ui.sel) + '.', 2000);
       return;
     }
     if (t.hasAttribute('data-duty')) { if (ui.sel) assign(ui.sel, t.getAttribute('data-duty')); return; }
+    if (t.hasAttribute('data-schip')) { var k = t.getAttribute('data-schip'); ui.sel = ui.sel === k ? null : k; renderStations(ui.view); renderCrewList(); if (ui.sel) toast('Now tap a place for ' + name(k) + '.', 2000); return; }
+    if (t.hasAttribute('data-sdrop')) { if (ui.sel) { e.preventDefault(); placeAt(t.getAttribute('data-sdrop'), ui.sel); } return; }
+    if (t.hasAttribute('data-smv')) {
+      var si = +t.getAttribute('data-smv'), sd2 = +t.getAttribute('data-dir');
+      change(function () { var l = S.stations, tmp = l[si]; l[si] = l[si + sd2]; l[si + sd2] = tmp; }); return;
+    }
+    if (t.hasAttribute('data-sdel')) {
+      var sx = S.stations[+t.getAttribute('data-sdel')];
+      if (!confirm('Delete station ' + (sx.label || '(no label)') + '? People placed there on planned days lose that place.')) return;
+      change(function () { S.stations.splice(S.stations.indexOf(sx), 1); }); return;
+    }
   }
   function onChange(e) {
     var t = e.target;
@@ -659,6 +773,17 @@
       change(function () { S.duties[d5].ranges[k5] = rs; }); return;
     }
     if (t.hasAttribute('data-sheet')) { var k = t.getAttribute('data-sheet'); change(function () { S.settings.sheets[k] = t.value; }); return; }
+    if (t.hasAttribute('data-slot')) {
+      var v = t.value, sk = t.getAttribute('data-slot'), sp = sk.split(':');
+      if (!v) { change(function () { M.place(S, ui.iso, ui.view, sp[0], +sp[1], null); }); return; }
+      return placeAt(sk, v.replace(/^\+/, ''), v.charAt(0) === '+');
+    }
+    if (t.hasAttribute('data-closed')) { var sc = t.getAttribute('data-closed'); change(function () { M.setClosed(S, ui.iso, ui.view, sc, t.checked); }); return; }
+    if (t.hasAttribute('data-dst')) { var d6 = t.getAttribute('data-dst'); change(function () { S.duties[d6].stations = t.checked; }); return; }
+    if (t.hasAttribute('data-sf')) {
+      var sv = S.stations[+t.getAttribute('data-si')], f = t.getAttribute('data-sf');
+      change(function () { sv[f] = f === 'tint' ? t.value : t.value.replace(/\s+/g, ' ').trim(); }); return;
+    }
     if (t.closest('#tab-rules')) return saveRules(t);
   }
   function onInput(e) {
@@ -666,11 +791,19 @@
     if (e.target.id === 'rq') { ui.rq = e.target.value; var pos = e.target.selectionStart; renderRoster(); var q = $('#rq'); q.focus(); q.setSelectionRange(pos, pos); }
   }
   /* drag a name from the list onto a duty line */
-  function onDragStart(e) { var c = e.target.closest && e.target.closest('.crew'); if (!c || c.classList.contains('na')) return; e.dataTransfer.setData('text/plain', c.getAttribute('data-crew')); e.dataTransfer.effectAllowed = 'copy'; }
-  function dropAt(e) { return e.target.closest && e.target.closest('[data-drop]'); }
+  function onDragStart(e) {
+    var s = e.target.closest && e.target.closest('[data-schip]');
+    if (s) { e.dataTransfer.setData('text/plain', s.getAttribute('data-schip')); e.dataTransfer.effectAllowed = 'copy'; return; }
+    var c = e.target.closest && e.target.closest('.crew'); if (!c || c.classList.contains('na')) return; e.dataTransfer.setData('text/plain', c.getAttribute('data-crew')); e.dataTransfer.effectAllowed = 'copy';
+  }
+  function dropAt(e) { return e.target.closest && e.target.closest('[data-drop],[data-sdrop]'); }
   function onDragOver(e) { var l = dropAt(e); if (!l) return; e.preventDefault(); $$('.drop').forEach(function (x) { if (x !== l) x.classList.remove('drop'); }); l.classList.add('drop'); }
   function onDragLeave(e) { var l = dropAt(e); if (l && !l.contains(e.relatedTarget)) l.classList.remove('drop'); }
-  function onDrop(e) { var l = dropAt(e); if (!l) return; e.preventDefault(); l.classList.remove('drop'); var cid = e.dataTransfer.getData('text/plain'); if (cid && S.crew[cid]) assign(cid, l.getAttribute('data-duty')); }
+  function onDrop(e) {
+    var l = dropAt(e); if (!l) return; e.preventDefault(); l.classList.remove('drop');
+    var cid = e.dataTransfer.getData('text/plain'); if (!cid || !S.crew[cid]) return;
+    if (l.hasAttribute('data-sdrop')) placeAt(l.getAttribute('data-sdrop'), cid); else assign(cid, l.getAttribute('data-duty'));
+  }
 
   function backup() {
     var blob = new Blob([JSON.stringify(STORE.wrap(S), null, 1)], { type: 'application/json' });

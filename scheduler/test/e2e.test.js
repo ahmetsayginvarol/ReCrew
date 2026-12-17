@@ -97,6 +97,8 @@ test('break a rule by dragging, then fix it', async () => {
   const a = day.assigns.find(x => S.duties[x.duty].name === 'BREAKFAST TEAM' && x.ranges.length === 1);
   const before = (await state()).days['2026-12-06'].assigns.length;
   const bar = page.locator('.bar[data-a="' + a.id + '"]');
+  /* let the smooth scroll of "Show me" finish first, so the bar does not move under the mouse */
+  await page.evaluate(() => new Promise(done => { const c = document.querySelector('#centre'); let last = -1, same = 0; (function tick() { if (c.scrollTop === last && ++same > 5) return done(); if (c.scrollTop !== last) same = 0; last = c.scrollTop; requestAnimationFrame(tick); })(); }));
   await bar.evaluate(el => el.scrollIntoView({ block: 'center' }));
   const box = await bar.boundingBox();
   const track = await bar.locator('xpath=..').boundingBox();
@@ -169,6 +171,39 @@ test('print: one page per sheet, big letters', async () => {
   await page.emulateMedia({ media: 'screen' });
 });
 
+test('stations: drop a name on a place, tap a name then a place, move by the list, close a station', async () => {
+  await page.click('[data-act="view"]:not([data-v="timeline"])');
+  await page.waitForSelector('#stations:not([hidden]) table.stc');
+  let S = await state();
+  const st = S.stations, bd = Object.values(S.duties).find(d => d.stations).id;
+  const free = page.locator('#crewList .crew:not(.na)');
+  const c1 = await free.nth(0).getAttribute('data-crew');
+  await free.nth(0).dragTo(page.locator('#stations td[data-sdrop="' + st[1].id + ':0"]'));
+  S = await state();
+  assert.ok(S.days['2026-12-06'].assigns.some(a => a.crew === c1 && a.duty === bd), 'joined the duty');
+  assert.strictEqual(S.days['2026-12-06'].stations[bd][st[1].id].crew[0], c1);
+  /* tap a name, then a place */
+  const c2 = await free.nth(0).getAttribute('data-crew');
+  await free.nth(0).click();
+  await page.locator('#stations td[data-sdrop="' + st[1].id + ':1"]').click({ position: { x: 4, y: 4 } });
+  S = await state();
+  assert.deepStrictEqual(S.days['2026-12-06'].stations[bd][st[1].id].crew, [c1, c2]);
+  /* pick from the list: c1 moves to ST 3 */
+  await page.selectOption('#stations select[data-slot="' + st[2].id + ':0"]', c1);
+  S = await state();
+  assert.deepStrictEqual(S.days['2026-12-06'].stations[bd][st[1].id].crew, [null, c2]);
+  assert.strictEqual(S.days['2026-12-06'].stations[bd][st[2].id].crew[0], c1);
+  await page.check('#stations input[data-closed="' + st[0].id + '"]');
+  S = await state();
+  assert.strictEqual(S.days['2026-12-06'].stations[bd][st[0].id].closed, true);
+  assert.strictEqual(await page.locator('#stations tr.closed td.sl', { hasText: 'CLOSED' }).count(), 1);
+  const notes = await page.locator('#issueList .issue.note').allInnerTexts();
+  assert.ok(notes.some(t => /open stations with nobody/.test(t)), notes.join('\n'));
+  await page.screenshot({ path: path.join(SHOTS, 'stations.png') });
+  await page.click('[data-act="view"][data-v="timeline"]');
+  await page.waitForSelector('#gantt:not([hidden]) .grow');
+});
+
 test('a new day from the template and yesterday\'s team; data survives a reload', async () => {
   await page.click('[data-act="nextday"]');
   await page.waitForSelector('#empty:not([hidden])');
@@ -179,6 +214,7 @@ test('a new day from the template and yesterday\'s team; data survives a reload'
   assert.ok(d7 && d7.kind === 'sea' && d7.assigns.length > 40);
   const bell = d7.assigns.find(x => S.duties[x.duty].name.startsWith('BELLBOX'));
   assert.deepStrictEqual(bell.ranges, [[540, 900]]);   /* sea-day pantry hours */
+  assert.ok(Object.values(d7.stations || {}).some(st => Object.values(st).some(x => x.closed)), 'the station chart came along');
   await page.waitForTimeout(400);
   await page.reload();
   await page.waitForFunction(() => window.__rs && window.__rs() && window.__rs().days['2026-12-07']);
