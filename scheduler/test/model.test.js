@@ -1,0 +1,93 @@
+/* Day checks (availability, two places at once, rest with dinner) and making a day from a template */
+const test = require('node:test');
+const assert = require('node:assert');
+const M = require('../src/model.js');
+const T = require('../src/time.js');
+
+function setup() {
+  const S = M.empty();
+  const add = (id, name, extra) => { S.crew[id] = Object.assign({ id, name, fromList: true, active: true, daysOff: [], aliases: [], notes: '' }, extra || {}); };
+  add('a', 'Cruz, Juan');
+  add('b', 'Okoro, Chinedu', { signOn: '2026-12-10' });
+  add('c', 'Tan, Wei', { daysOff: ['2026-12-06'] });
+  add('d', 'Mensah, Kwame', { signOff: '2026-12-08' });
+  const duty = n => M.dutyList(S).find(d => d.name === n).id;
+  return { S, duty };
+}
+const rules = (S, iso, crew) => M.checkDay(S, iso).filter(p => !crew || p.crew === crew).map(p => p.rule).sort();
+
+test('availability: not yet on board, day off, signing off soon', () => {
+  const { S, duty } = setup(), iso = '2026-12-06';
+  M.newDay(S, iso, 'sea', '');
+  ['a', 'b', 'c', 'd'].forEach(c => M.addAssign(S, iso, c, duty('BREAKFAST MDR')));
+  assert.deepStrictEqual(rules(S, iso, 'a'), []);
+  assert.deepStrictEqual(rules(S, iso, 'b'), ['notyet']);
+  assert.deepStrictEqual(rules(S, iso, 'c'), ['dayoff']);
+  assert.deepStrictEqual(rules(S, iso, 'd'), ['leaving']);
+});
+
+test('two places at once, dinner included', () => {
+  const { S, duty } = setup(), iso = '2026-12-06';
+  M.newDay(S, iso, 'sea', '');
+  M.addAssign(S, iso, 'a', duty('BREAKFAST MDR'));        /* 07:00-11:00 */
+  M.addAssign(S, iso, 'a', duty('LUNCH W.F.M'));          /* 09:30-11:00 & 11:30-16:00 */
+  assert.ok(rules(S, iso, 'a').includes('clash'));
+  const { S: S2, duty: duty2 } = setup();
+  M.newDay(S2, iso, 'sea', '');
+  M.addAssign(S2, iso, 'a', duty2('LUNCH MDR'), [[15 * 60, 17 * 60]]);
+  assert.ok(rules(S2, iso, 'a').includes('clash'), 'runs into dinner at 16:40');
+});
+
+test('breakfast + lunch + dinner breaks MLC; the same without dinner does not', () => {
+  const { S, duty } = setup();
+  for (let i = 0; i < 3; i++) {
+    const iso = T.addDays('2026-12-05', i);
+    M.newDay(S, iso, 'sea', '');
+    M.addAssign(S, iso, 'a', duty('BREAKFAST HC ON DUTY'));   /* 05:30-11:30 */
+    M.addAssign(S, iso, 'a', duty('HC SERVICE'), [[11 * 60 + 45, 16 * 60]]);   /* a 15 min break is not rest */
+  }
+  const r = rules(S, '2026-12-06', 'a');
+  assert.ok(r.includes('gap14') && r.includes('rest24'), r.join());
+  for (let i = 0; i < 3; i++) S.days[T.addDays('2026-12-05', i)].dinner.a = false;
+  assert.deepStrictEqual(rules(S, '2026-12-06', 'a'), []);
+});
+
+test('rest is checked across the days around the one being planned', () => {
+  const { S, duty } = setup();
+  M.newDay(S, '2026-12-05', 'sea', '');
+  M.newDay(S, '2026-12-06', 'port', '');
+  S.crew.a.dinner = true;
+  /* dinner till 23:00 on the 5th, then the 05:30 opening on the 6th and lunch to 16:00: 6h30 rest overnight */
+  M.addAssign(S, '2026-12-06', 'a', duty('BREAKFAST MDR OPENING'));   /* port: 05:30-09:30 */
+  M.addAssign(S, '2026-12-06', 'a', duty('LUNCH W.F.M'), [[11 * 60, 16 * 60]]);
+  const r = M.checkDay(S, '2026-12-06').filter(p => p.crew === 'a');
+  assert.ok(r.some(p => p.rule === 'rest24'), JSON.stringify(r));
+});
+
+test('a new day takes the team of another day, with the new kind of day\'s times', () => {
+  const { S, duty } = setup();
+  M.newDay(S, '2026-12-09', 'sea', '');
+  const x = M.addAssign(S, '2026-12-09', 'a', duty('BELLBOX PANTRY WITH 1/2 BREAK'));
+  x.lead = true;
+  M.addAssign(S, '2026-12-09', 'd', duty('BREAKFAST MDR'));
+  M.addAssign(S, '2026-12-09', 'b', duty('LUNCH MDR'), [[12 * 60, 14 * 60]]);
+  const skipped = M.newDay(S, '2026-12-10', 'port', 'St Lucia', '2026-12-09');
+  const day = S.days['2026-12-10'];
+  const a = day.assigns.find(z => z.crew === 'a');
+  assert.strictEqual(T.rangesText(a.ranges), '06:00-12:00');   /* port-day pantry hours */
+  assert.strictEqual(a.lead, true);
+  assert.strictEqual(T.rangesText(day.assigns.find(z => z.crew === 'b').ranges), '12:00-14:00');   /* personal hours kept */
+  assert.deepStrictEqual(skipped, [{ crew: 'd', why: 'signedoff' }]);
+});
+
+test('coverage counts people per slot against the target inside the duty hours', () => {
+  const { S, duty } = setup(), iso = '2026-12-06';
+  M.newDay(S, iso, 'sea', '');
+  const id = duty('HC SERVICE');
+  S.duties[id].target.sea = 2;
+  M.addAssign(S, iso, 'a', id);
+  const c = M.coverage(S, iso)[id];
+  const at = t => c.find(s => s.t === t);
+  assert.deepStrictEqual([at(11 * 60 + 30).n, at(11 * 60 + 30).target], [1, 2]);
+  assert.deepStrictEqual([at(14 * 60).n, at(14 * 60).target], [0, 0]);
+});
