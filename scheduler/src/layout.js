@@ -8,6 +8,13 @@
   var RS = root.RS || {};
   var T = RS.time || require('./time.js'), M = RS.model || require('./model.js');
 
+  /* the name, and what goes after it in brackets: personal hours, then the note */
+  function parts(S, a, dutyRanges) {
+    var p = S.crew[a.crew], extra = [];
+    if (!M.sameRanges(a.ranges, dutyRanges)) extra.push(T.rangesText(a.ranges));
+    if (a.note) extra.push(a.note.replace(/[()]/g, ''));
+    return { name: p ? p.name : '?', extra: extra.join(' · ') };
+  }
   function entryText(S, a, dutyRanges) {
     var p = S.crew[a.crew], t = p ? p.name : '?';
     if (!M.sameRanges(a.ranges, dutyRanges)) t += ' (' + T.rangesText(a.ranges) + ')';
@@ -27,23 +34,24 @@
       var hdr = dr.length ? dr : as[0].ranges;
       var leads = as.filter(function (a) { return a.lead; }), crew = as.filter(function (a) { return !a.lead; });
       crew.sort(function (x, y) { return (x.ranges[0] ? x.ranges[0][0] : 0) - (y.ranges[0] ? y.ranges[0][0] : 0) || S.crew[x.crew].name.localeCompare(S.crew[y.crew].name); });
-      var g = { duty: d.id, header: d.name + ' ' + T.rangesText(hdr), half: d.half || 0,
-        leads: leads.map(function (a) { return { text: entryText(S, a, hdr), assign: a.id }; }),
-        rows: crew.map(function (a, i) { return { n: i + 1, text: entryText(S, a, hdr), assign: a.id }; }) };
+      var g = { duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
+        leads: leads.map(function (a) { var x = parts(S, a, hdr); return { text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }),
+        rows: crew.map(function (a, i) { var x = parts(S, a, hdr); return { n: i + 1, text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }) };
       g.lines = 1 + g.leads.length + g.rows.length + 1;
       var ch = d.stations && (S.stations || []).length ? M.chart(S, iso, d.id) : null;
       /* the chart is used once someone has a station; until then the duty prints as a plain group */
       if (ch && ch.rows.some(function (r) { return r.crew[0] || r.crew[1]; })) {
         /* the station chart: ST # | tables | two names; leads on the ST # line; anyone without a station after it */
-        var c = ch, txt = function (cid) { return cid ? entryText(S, c.on[cid], hdr) : ''; };
+        var c = ch, txt = function (cid) { return cid ? entryText(S, c.on[cid], hdr) : ''; }, pt = function (cid) { return cid ? parts(S, c.on[cid], hdr) : null; };
         g.chart = true; g.half = 1;
         g.leadPair = c.leads.map(txt);
-        g.stations = c.rows.map(function (r) { return { label: r.station.label, tables: r.station.tables, tint: r.station.tint, closed: r.closed, names: r.crew.map(txt) }; });
+        g.leadParts = c.leads.map(pt);
+        g.stations = c.rows.map(function (r) { return { label: r.station.label, tables: r.station.tables, tint: r.station.tint, closed: r.closed, names: r.crew.map(txt), parts: r.crew.map(pt) }; });
         /* anyone without a station yet goes on rows with no label under the chart, two a row, as on board */
         /* (they go after the numbered stations, before posts like PASTRY or HOST) */
         var at = 0; g.stations.forEach(function (x, k) { if (/^\d/.test(x.label)) at = k + 1; });
         var extra = [];
-        for (var i = 0; i < c.free.length; i += 2) extra.push({ label: '', tables: '', tint: '', closed: false, names: [txt(c.free[i]), txt(c.free[i + 1])], free: true });
+        for (var i = 0; i < c.free.length; i += 2) extra.push({ label: '', tables: '', tint: '', closed: false, names: [txt(c.free[i]), txt(c.free[i + 1])], parts: [pt(c.free[i]), pt(c.free[i + 1])], free: true });
         g.stations.splice.apply(g.stations, [at, 0].concat(extra));
         g.rows = [];
         g.lines = 2 + Math.max(0, Math.ceil(g.leadPair.length / 2) - 1) + g.stations.length + 1;

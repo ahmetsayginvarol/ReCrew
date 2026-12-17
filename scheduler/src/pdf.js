@@ -1,0 +1,387 @@
+/* The printed schedule as a designed PDF (A4 landscape, one page per sheet when it fits).
+ *
+ * Each duty is a card: a header with the duty's colour, its name, head count and hours; leads first with a
+ * LEAD tag; then numbered names, with personal hours or a note in grey at the right. The MDR station chart is
+ * a table (ST | tables | two names) with closed stations greyed out. Cards flow down columns like a
+ * newspaper; a long card continues in the next column with its header repeated. The letters are made as
+ * big as will still fit the page, so the sheet reads from a distance on the crew notice board.
+ *
+ * layout() only measures and places (it returns drawing operations), so it can be tested without a PDF;
+ * build() draws those operations with jsPDF and the embedded Inter font.
+ */
+(function (root) {
+  'use strict';
+  var RS = root.RS || {};
+  var T = RS.time || require('./time.js'), L = RS.layout || require('./layout.js'), M = RS.model || require('./model.js');
+
+  var PAGE = { w: 297, h: 210, m: 10 };
+  var HEAD_H = 21, FOOT_H = 7, COL_GAP = 6;
+  var PT = 0.3528;                                  /* mm per point */
+  var MAX_PT = 15, MIN_PT = 6.5;
+  var INK = '#16202b', MUTED = '#6b7785', FAINT = '#9aa5b1', LINE = '#dde3e9', ZEBRA = '#f4f6f8', NAVY = '#0e2233', CARD = '#eef2f5';
+  var PALETTE = ['#0c7a8c', '#7c3aed', '#c2410c', '#15803d', '#be185d', '#1d4ed8', '#a16207', '#0f766e', '#9333ea', '#b91c1c', '#4d7c0f', '#475569'];
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  function longDate(iso) { var p = iso.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); return DAYS[d.getUTCDay()] + ' ' + (+p[2]) + ' ' + MONTHS[+p[1] - 1] + ' ' + p[0]; }
+
+  /* ---- measuring: the font metrics come from jsPDF; a stand-in measure is used when there is none ---- */
+  function measurer(doc) {
+    return function (text, font, size) {
+      if (!doc) return String(text).length * size * PT * 0.55;
+      doc.setFont(font, 'normal'); doc.setFontSize(size);
+      return doc.getTextWidth(String(text));
+    };
+  }
+  /* text cut to a width: first a little smaller, then with an ellipsis */
+  function fitText(meas, text, font, size, w) {
+    text = String(text || '');
+    if (meas(text, font, size) <= w) return { t: text, s: size };
+    var s2 = size * 0.86;
+    if (meas(text, font, s2) <= w) return { t: text, s: s2 };
+    var t = text;
+    while (t.length > 1 && meas(t + '…', font, s2) > w) t = t.slice(0, -1);
+    return { t: t.replace(/\s+$/, '') + '…', s: s2 };
+  }
+
+  /* ---- the blocks of a sheet: one per duty, the station chart first ---- */
+  function blocksOf(sheet, colorOf) {
+    var gs = sheet.halves[0].concat(sheet.halves[1]);
+    gs.sort(function (a, b) { return (b.chart ? 1 : 0) - (a.chart ? 1 : 0); });
+    return gs.map(function (g) {
+      var b = { duty: g.duty, name: g.name, hours: g.hours, count: g.count, color: colorOf(g.duty), chart: !!g.chart, rows: [] };
+      if (g.chart) {
+        if (g.leadParts.length) b.rows.push({ type: 'leads', people: g.leadParts });
+        b.rows.push({ type: 'sthead' });
+        g.stations.forEach(function (x) { b.rows.push({ type: 'st', label: x.label, tables: x.tables, tint: x.tint, closed: x.closed, people: x.parts, free: x.free }); });
+      } else {
+        g.leads.forEach(function (x) { b.rows.push({ type: 'lead', name: x.name, extra: x.extra }); });
+        g.rows.forEach(function (x) { b.rows.push({ type: 'row', n: x.n, name: x.name, extra: x.extra }); });
+      }
+      return b;
+    });
+  }
+
+  /* sizes in mm for a name size of s points; the station table is a little tighter */
+  function metrics(s, chart) {
+    var base = s * PT * 1.62;
+    return { s: s, rh: chart ? s * PT * 1.38 : base, hh: base * 1.42, gap: base * 0.75, pad: Math.max(1.4, s * 0.16), line2: s * PT * 1.12 };
+  }
+  function rowH(r, k) { return r.type === 'sthead' ? k.rh * 0.72 : r.type === 'leads' ? k.rh * 1.1 : k.rh; }
+
+  /* a duty header: the name on one line, or on two when it is long (the hours stay on the first line) */
+  function headOf(b, k, w, meas) {
+    var s = k.s, pad = k.pad, ns = s * 0.95;
+    var hw = b.hours ? meas(b.hours, 'InterSemi', s * 0.86) + pad * 1.5 : 0;
+    var room = w - pad * 2 - 1.6 - hw;
+    if (meas(b.name, 'InterBold', ns * 0.86) <= room) return { lines: [b.name], h: k.hh, room: room };
+    /* wrapped by words: the first line beside the hours, the next ones across the card; at most three */
+    var words = b.name.split(/\s+/), lines = [], full = w - pad * 2 - 1.6;
+    while (words.length && lines.length < 3) {
+      var lw = lines.length ? full : room, l = '';
+      while (words.length && meas((l ? l + ' ' : '') + words[0], 'InterBold', ns) <= lw) l = (l ? l + ' ' : '') + words.shift();
+      if (!l) l = words.shift();
+      if (lines.length === 2 && words.length) { l += ' ' + words.join(' '); words = []; }
+      lines.push(l);
+    }
+    return { lines: lines, h: k.hh + (lines.length - 1) * k.line2, room: room, full: full };
+  }
+
+  /* the columns of a page: for the page with the station chart, a wide column for it first */
+  function columns(spec, first) {
+    var x0 = PAGE.m, top = PAGE.m + HEAD_H, bottom = PAGE.h - PAGE.m - FOOT_H, W = PAGE.w - 2 * PAGE.m, cols = [];
+    if (first && spec.chartW) {
+      var cw = W * spec.chartW;
+      cols.push({ x: x0, y: top, w: cw, h: bottom - top, chart: true });
+      x0 += cw + COL_GAP; W -= cw + COL_GAP;
+    }
+    var n = first && spec.chartW ? spec.n : spec.more || spec.n, w = (W - COL_GAP * (n - 1)) / n;
+    for (var i = 0; i < n; i++) cols.push({ x: x0 + i * (w + COL_GAP), y: top, w: w, h: bottom - top });
+    return cols;
+  }
+
+  /* newspaper flow of the blocks into the columns of as many pages as needed; returns the pieces placed */
+  function flow(blocks, spec, kOf, meas) {
+    var pages = 0, page = -1, cols = null, ci = 0, used = 0, pieces = [];
+    function newPage() { page++; pages++; cols = columns(spec, page === 0); ci = 0; used = 0; }
+    function nextCol() { ci++; used = 0; if (ci >= cols.length) newPage(); }
+    function skipChartCol() { if (!cols[ci].chart) return; ci++; used = 0; if (ci >= cols.length) newPage(); }
+    newPage();
+    blocks.forEach(function (b, bi) {
+      var k = kOf(b);
+      /* the chart has the wide column of the first page to itself; the other cards go beside it */
+      if (b.chart && cols[ci].chart === undefined && page === 0 && spec.chartW) { ci = 0; used = 0; }
+      if (!b.chart) skipChartCol();
+      var i = 0, cont = false;
+      while (i < b.rows.length) {
+        var col = cols[ci], hd = headOf(b, k, col.w, meas), room = col.h - used - hd.h;
+        var n = 0, h = 0, left = b.rows.length - i;
+        while (i + n < b.rows.length && h + rowH(b.rows[i + n], k) <= room + 0.01) { h += rowH(b.rows[i + n], k); n++; }
+        /* keep at least 3 rows together at the foot of a column (or the whole card if smaller) */
+        if (n < Math.min(3, left) && used > 0) { nextCol(); if (!b.chart) skipChartCol(); continue; }
+        if (n === 0) { n = 1; h = rowH(b.rows[i], k); }           /* a column too short for even one row */
+        /* and never leave one or two rows alone in the next column */
+        if (n < left && left - n < 3 && left > 4) { n = left - 3; h = 0; for (var j = i; j < i + n; j++) h += rowH(b.rows[j], k); }
+        pieces.push({ block: bi, page: page, col: ci, x: col.x, y: col.y + used, w: col.w, from: i, to: i + n, cont: cont, h: hd.h + h, head: hd, k: k });
+        used += hd.h + h + k.gap; i += n; cont = true;
+        if (i < b.rows.length) nextCol();
+      }
+      /* the chart ends its column */
+      if (b.chart && cols[ci] && cols[ci].chart) nextCol();
+    });
+    return { pages: pages, pieces: pieces };
+  }
+
+  /* how many names or hours a layout would cut short with "…" */
+  function cuts(blocks, f, meas) {
+    var o = [];
+    f.pieces.forEach(function (pc) { drawPiece(o, blocks[pc.block], pc, meas); });
+    return o.filter(function (x) { return x.full && x.v !== x.full; }).length;
+  }
+
+  /* the biggest letters that fit on one page without cutting a name short; narrow columns only when the
+     letters are small enough */
+  var LONG_NAME = 'Mmmmmmmm Mmmmmmmm Mmmmmm';
+  function choose(blocks, meas) {
+    var chart = blocks.filter(function (b) { return b.chart; })[0], others = blocks.filter(function (b) { return !b.chart; });
+    var sizes = []; for (var s = MAX_PT; s >= MIN_PT - 0.01; s -= 0.5) sizes.push(s);
+    function wideEnough(spec, s) { var c = columns(spec, true), w = c[c.length - 1].w; return w >= meas(LONG_NAME, 'Inter', s) * 0.95; }
+    if (!chart) {
+      var specs = [{ n: 2 }, { n: 3 }, { n: 4 }], first = null;
+      for (var a = 0; a < sizes.length; a++) for (var i = 0; i < specs.length; i++) {
+        if (!wideEnough(specs[i], sizes[a])) continue;
+        var k = metrics(sizes[a]), f = flow(blocks, specs[i], function () { return k; }, meas);
+        if (f.pages !== 1) continue;
+        var pick = { flow: f, size: sizes[a] };
+        if (!cuts(blocks, f, meas)) return pick;
+        /* a cut name is accepted only when the letters would otherwise get much smaller */
+        if (!first) first = pick; else if (first.size - sizes[a] >= 2) return first;
+      }
+      if (first) return first;
+      var kk = metrics(MIN_PT);
+      return { flow: flow(blocks, { n: 4 }, function () { return kk; }, meas), size: MIN_PT };
+    }
+    /* with a station chart: the chart column and the rest each get the biggest letters that fit, the rest
+       at most a little bigger than the chart so the page still looks like one */
+    var best = null;
+    [{ chartW: 0.5, n: 1, more: 3 }, { chartW: 0.5, n: 2, more: 3 }, { chartW: 0.56, n: 1, more: 3 }, { chartW: 0.56, n: 2, more: 3 }, { chartW: 0.44, n: 2, more: 3 }, { chartW: 0.62, n: 1, more: 3 }, { chartW: 0.62, n: 2, more: 3 }, { chartW: 0.68, n: 1, more: 3 }].forEach(function (spec) {
+      var sc = MIN_PT, firstSc = 0;
+      for (var a = 0; a < sizes.length; a++) {
+        var kc = metrics(sizes[a], true), fc = flow([chart], spec, function () { return kc; }, meas);
+        if (fc.pieces.length !== 1) continue;   /* the whole chart in its own column */
+        if (!firstSc) firstSc = sizes[a];
+        if (!cuts([chart], fc, meas)) { sc = sizes[a]; break; }
+
+      }
+      /* a chart that only fits by cutting names: the smallest letters, then cut */
+      var kc2 = metrics(sc, true), so = MIN_PT, fl = null, firstSo = 0, firstFl = null;
+      for (var b2 = 0; b2 < sizes.length; b2++) {
+        if (sizes[b2] > sc + 2.5 || !wideEnough(spec, sizes[b2])) continue;
+        var ko = metrics(sizes[b2]), f2 = flow(blocks, spec, function (b) { return b.chart ? kc2 : ko; }, meas);
+        if (f2.pages !== 1) continue;
+        if (!firstFl) { firstFl = f2; firstSo = sizes[b2]; }
+        if (!cuts(blocks, f2, meas) || firstSo - sizes[b2] >= 2) { so = firstSo - sizes[b2] >= 2 ? firstSo : sizes[b2]; fl = firstSo - sizes[b2] >= 2 ? firstFl : f2; break; }
+      }
+      if (!fl && firstFl) { fl = firstFl; so = firstSo; }
+      if (!fl) { var km = metrics(MIN_PT); fl = flow(blocks, spec, function (b) { return b.chart ? kc2 : km; }, meas); }
+      /* every person counts: the chart's rows at its size, the others at theirs */
+      var nc = chart.rows.length, no = others.reduce(function (n, b) { return n + b.rows.length; }, 0);
+      var score = (fl.pages === 1 ? 1000 : -fl.pages * 1000) + (sc * nc + so * no) / Math.max(1, nc + no) * 10 + Math.min(sc, so) * 3;
+
+      if (!best || score > best.score) best = { score: score, flow: fl, size: Math.min(sc, so) };
+    });
+    return best;
+  }
+
+  /* ---- drawing operations ---- */
+  function layout(S, iso, opts) {
+    opts = opts || {};
+    var meas = measurer(opts.doc || null);
+    var colorOf = opts.colorOf || function (id) { var l = M.dutyList(S); for (var i = 0; i < l.length; i++) if (l[i].id === id) return PALETTE[i % PALETTE.length]; return PALETTE[0]; };
+    var day = S.days[iso], out = [];
+    L.sheets(S, iso).forEach(function (sheet) {
+      var blocks = blocksOf(sheet, colorOf), pick = choose(blocks, meas), f = pick.flow;
+      var pages = [];
+      for (var p = 0; p < f.pages; p++) pages.push({ sheet: sheet.sheet, ops: [], size: pick.size });
+      f.pieces.forEach(function (pc) { drawPiece(pages[pc.page].ops, blocks[pc.block], pc, meas); });
+      pages.forEach(function (pg, i) { pg.ops = pageFrame(sheet, iso, day, i, pages.length, meas, opts.printedAt).concat(pg.ops); });
+      out = out.concat(pages);
+    });
+    return out;
+  }
+
+  function pageFrame(sheet, iso, day, i, n, meas, printedAt) {
+    var o = [], x0 = PAGE.m, x1 = PAGE.w - PAGE.m, y = PAGE.m;
+    o.push({ t: 'text', x: x0, y: y + 3.2, s: 7.5, f: 'InterBold', c: '#0c7a8c', v: 'CREW SCHEDULE', cs: 0.5 });
+    o.push({ t: 'text', x: x0, y: y + 12, s: 20, f: 'InterBold', c: NAVY, v: sheet.title + (n > 1 ? '  (' + (i + 1) + '/' + n + ')' : '') });
+    o.push({ t: 'text', x: x1, y: y + 9, s: 15, f: 'InterBold', c: NAVY, v: longDate(iso), a: 'right' });
+    var pill = (day.kind === 'port' ? 'PORT DAY' : 'SEA DAY') + (day.port ? '  ·  ' + day.port.toUpperCase() : '');
+    var pw = meas(pill, 'InterSemi', 8) + 6;
+    o.push({ t: 'rect', x: x1 - pw, y: y + 11.6, w: pw, h: 5.2, r: 2.6, fill: day.kind === 'port' ? '#1d6b3a' : '#1d4f7a' });
+    o.push({ t: 'text', x: x1 - pw / 2, y: y + 15.3, s: 8, f: 'InterSemi', c: '#ffffff', v: pill, a: 'center' });
+    o.push({ t: 'line', x1: x0, y1: y + HEAD_H - 2.5, x2: x1, y2: y + HEAD_H - 2.5, c: NAVY, lw: 0.5 });
+    var fy = PAGE.h - PAGE.m;
+    o.push({ t: 'text', x: x0, y: fy, s: 7, f: 'Inter', c: MUTED, v: 'Subject to change  ·  All times are 24-hour ship time' });
+    o.push({ t: 'text', x: x1, y: fy, s: 7, f: 'Inter', c: MUTED, v: (printedAt ? 'Printed ' + printedAt + '  ·  ' : '') + 'ReCrew Scheduler', a: 'right' });
+    return o;
+  }
+
+  /* a name with its grey extra (personal hours, note) on the right: the name comes first, the extra gets
+     what is left, but never less than 45% when both are long */
+  function nameAndExtra(o, meas, r, font, s, nx, right, by, pad) {
+    var avail = right - nx, ex = r.extra || '', exS = s * 0.72, nameW = meas(r.name, font, s);
+    var exRoom = 0;
+    if (ex) { var need = meas(ex, 'Inter', exS); exRoom = Math.min(need, Math.max(avail - nameW - pad, avail * 0.45)); }
+    if (ex) { var ef = fitText(meas, ex, 'Inter', exS, exRoom); o.push({ t: 'text', x: right, y: by, s: ef.s, f: 'Inter', c: MUTED, v: ef.t, a: 'right', kind: 'extra', full: ex }); }
+    var t = fitText(meas, r.name, font, s, avail - (ex ? exRoom + pad : 0));
+    o.push({ t: 'text', x: nx, y: by, s: t.s, f: font, c: INK, v: t.t, kind: 'name', full: r.name });
+  }
+  function leadTag(o, meas, x, y, h, s) {
+    var tag = 'LEAD', tw = meas(tag, 'InterBold', s * 0.52) + 2.4;
+    o.push({ t: 'rect', x: x, y: y + h * 0.21, w: tw, h: h * 0.58, r: 0.9, fill: NAVY });
+    o.push({ t: 'text', x: x + tw / 2, y: y + h / 2 + s * 0.52 * PT * 0.36, s: s * 0.52, f: 'InterBold', c: '#ffffff', v: tag, a: 'center' });
+    return tw;
+  }
+
+  function drawPiece(o, b, pc, meas) {
+    var k = pc.k, x = pc.x, y = pc.y, w = pc.w, s = k.s, pad = k.pad, hd = pc.head;
+    /* header card */
+    o.push({ t: 'rect', x: x, y: y, w: w, h: hd.h, r: 1.2, fill: CARD });
+    o.push({ t: 'rect', x: x, y: y, w: 1.6, h: hd.h, r: 0.8, fill: b.color });
+    var ty = y + k.hh / 2 + s * 0.95 * PT * 0.36;
+    if (b.hours) o.push({ t: 'text', x: x + w - pad, y: ty, s: s * 0.86, f: 'InterSemi', c: INK, v: b.hours, a: 'right' });
+    var nx = x + 1.6 + pad;
+    if (hd.lines.length === 1) {
+      var count = pc.cont ? 'continued' : b.count + (b.count === 1 ? ' person' : ' people'), cw = meas(count, 'Inter', s * 0.68);
+      var nm = fitText(meas, b.name, 'InterBold', s * 0.95, hd.room - cw - pad);
+      var showCount = nm.t === b.name;
+      if (!showCount) nm = fitText(meas, b.name, 'InterBold', s * 0.95, hd.room);
+      o.push({ t: 'text', x: nx, y: ty, s: nm.s, f: 'InterBold', c: INK, v: nm.t });
+      if (showCount) o.push({ t: 'text', x: nx + meas(nm.t, 'InterBold', nm.s) + pad * 0.8, y: ty, s: s * 0.68, f: 'Inter', c: MUTED, v: count });
+    } else {
+      hd.lines.forEach(function (ln, li) {
+        var last = li === hd.lines.length - 1;
+        var t = fitText(meas, ln + (last && pc.cont ? '  (continued)' : ''), 'InterBold', s * 0.95, li ? hd.full : hd.room);
+        o.push({ t: 'text', x: nx, y: ty + li * k.line2, s: t.s, f: 'InterBold', c: INK, v: t.t });
+      });
+    }
+    y += hd.h;
+    var zebra = 0;
+    for (var i = pc.from; i < pc.to; i++) {
+      var r = b.rows[i], h = rowH(r, k), by = y + h / 2 + s * PT * 0.36;
+      if (b.chart) drawChartRow(o, r, x, y, w, h, by, k, meas, b);
+      else {
+        if (zebra++ % 2 === 1) o.push({ t: 'rect', x: x, y: y, w: w, h: h, fill: ZEBRA });
+        if (r.type === 'lead') {
+          var tw = leadTag(o, meas, x + pad * 0.6, y, h, s);
+          nameAndExtra(o, meas, r, 'InterSemi', s, x + pad * 0.6 + tw + pad * 0.8, x + w - pad, by, pad);
+        } else {
+          var gut = s * PT * 2.1;
+          o.push({ t: 'text', x: x + gut, y: by, s: s * 0.7, f: 'Inter', c: FAINT, v: String(r.n), a: 'right' });
+          nameAndExtra(o, meas, r, 'Inter', s, x + gut + pad * 0.9, x + w - pad, by, pad);
+        }
+      }
+      y += h;
+    }
+    o.push({ t: 'line', x1: x, y1: y, x2: x + w, y2: y, c: LINE, lw: 0.25 });
+  }
+
+  /* the station table: ST | tables | name | name */
+  function chartCols(x, w, k, meas, b) {
+    var s = k.s, lw = 0;
+    /* sized for station numbers; a post without tables (PASTRY, STBY / SET-UP) also uses the tables column */
+    b.rows.forEach(function (r) { if (r.type === 'st' && r.tables) lw = Math.max(lw, meas(r.label, 'InterBold', s * 0.9)); });
+    lw = Math.min(Math.max(lw + k.pad * 2, s * PT * 3), w * 0.22);
+    var tw = Math.min(w * 0.24, s * PT * 9.5), nw = (w - lw - tw) / 2;
+    return { l: x, lw: lw, t: x + lw, tw: tw, n1: x + lw + tw, n2: x + lw + tw + nw, nw: nw };
+  }
+  function drawChartRow(o, r, x, y, w, h, by, k, meas, b) {
+    var s = k.s, pad = k.pad, c = chartCols(x, w, k, meas, b);
+    if (r.type === 'leads') {
+      /* the first two leads above the two name columns, as on the ST # line of the paper chart */
+      r.people.slice(0, 2).forEach(function (p, i) {
+        var px = i === 0 ? c.n1 : c.n2, tw = leadTag(o, meas, px + pad * 0.4, y, h, s);
+        nameAndExtra(o, meas, p, 'InterSemi', s, px + pad * 0.4 + tw + pad * 0.7, px + c.nw - pad * 0.5, by, pad);
+      });
+      /* a third lead or more: on the label side */
+      if (r.people.length > 2) {
+        var more = fitText(meas, r.people.slice(2).map(function (p) { return p.name; }).join(', '), 'InterSemi', s * 0.8, c.lw + c.tw - pad);
+        o.push({ t: 'text', x: x + pad * 0.6, y: by, s: more.s, f: 'InterSemi', c: INK, v: more.t, kind: 'name' });
+      }
+      o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: LINE, lw: 0.25 });
+      return;
+    }
+    if (r.type === 'sthead') {
+      var hs = s * 0.56, hy = y + h / 2 + hs * PT * 0.36;
+      o.push({ t: 'text', x: c.l + c.lw / 2, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'ST', a: 'center', cs: 0.3 });
+      o.push({ t: 'text', x: c.t + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'TABLES', cs: 0.3 });
+      o.push({ t: 'text', x: c.n1 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'CREW', cs: 0.3 });
+      o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: '#b9c3cc', lw: 0.35 });
+      return;
+    }
+    if (r.closed) o.push({ t: 'rect', x: x, y: y, w: w, h: h, fill: '#eceff2' });
+    else if (r.tint) o.push({ t: 'rect', x: x, y: y, w: w, h: h, fill: '#' + r.tint });
+    var wideLabel = !r.tables && meas(r.label, 'InterBold', s * 0.9) > c.lw - pad;
+    var lab = fitText(meas, r.label, 'InterBold', s * 0.9, wideLabel ? c.lw + c.tw - pad : c.lw - pad);
+    o.push({ t: 'text', x: wideLabel ? c.l + pad * 0.6 : c.l + c.lw / 2, y: by, s: lab.s, f: 'InterBold', c: r.closed ? FAINT : INK, v: lab.t, a: wideLabel ? 'left' : 'center', kind: 'label', full: r.label });
+    if (r.tables) {
+      /* table numbers are never cut: the text gets smaller instead */
+      var tt = r.tables.replace(/\s*-\s*/g, ' · ').replace(/\s+/g, ' ').replace(/^[ ·]+|[ ·]+$/g, '').replace(/( · )+/g, ' · ');
+      var ts = Math.min(s * 0.7, s * 0.7 * (c.tw - pad) / Math.max(0.1, meas(tt, 'Inter', s * 0.7)));
+      o.push({ t: 'text', x: c.t + pad * 0.6, y: by, s: ts, f: 'Inter', c: /^\d/.test(tt) ? MUTED : INK, v: tt });
+    }
+    o.push({ t: 'line', x1: c.n1, y1: y + h * 0.18, x2: c.n1, y2: y + h * 0.82, c: LINE, lw: 0.25 });
+    if (r.closed) {
+      o.push({ t: 'text', x: c.n1 + c.nw, y: by, s: s * 0.74, f: 'InterSemi', c: FAINT, v: 'CLOSED', a: 'center', cs: 0.6 });
+    } else {
+      [0, 1].forEach(function (i) {
+        var p = r.people && r.people[i]; if (!p) return;
+        var nx = (i ? c.n2 : c.n1) + pad * 0.6;
+        nameAndExtra(o, meas, p, 'Inter', s, nx, nx + c.nw - pad * 1.1, by, pad * 0.6);
+      });
+    }
+    o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: LINE, lw: 0.25 });
+  }
+
+  /* ---- jsPDF ---- */
+  function fonts() {
+    if (root.RS_FONTS) return root.RS_FONTS;
+    var fs = require('fs'), path = require('path'), d = path.join(__dirname, '../fonts');
+    var rd = function (n) { return fs.readFileSync(path.join(d, n)).toString('base64'); };
+    return { regular: rd('Inter-Regular.ttf'), semibold: rd('Inter-SemiBold.ttf'), bold: rd('Inter-Bold.ttf') };
+  }
+  function newDoc(jsPDF) {
+    var doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+    var F = fonts();
+    [['Inter', F.regular], ['InterSemi', F.semibold], ['InterBold', F.bold]].forEach(function (x) {
+      doc.addFileToVFS(x[0] + '.ttf', x[1]); doc.addFont(x[0] + '.ttf', x[0], 'normal');
+    });
+    return doc;
+  }
+  function build(jsPDF, S, iso, opts) {
+    opts = opts || {};
+    var doc = newDoc(jsPDF);
+    var pages = layout(S, iso, { doc: doc, colorOf: opts.colorOf, printedAt: opts.printedAt });
+    doc.setProperties({ title: 'Crew schedule ' + iso, creator: 'ReCrew Scheduler' });
+    pages.forEach(function (pg, i) {
+      if (i) doc.addPage('a4', 'landscape');
+      pg.ops.forEach(function (op) {
+        if (op.t === 'rect') {
+          doc.setFillColor(op.fill);
+          if (op.r) doc.roundedRect(op.x, op.y, op.w, op.h, Math.min(op.r, op.h / 2), Math.min(op.r, op.h / 2), 'F'); else doc.rect(op.x, op.y, op.w, op.h, 'F');
+        } else if (op.t === 'line') {
+          doc.setDrawColor(op.c); doc.setLineWidth(op.lw); doc.line(op.x1, op.y1, op.x2, op.y2);
+        } else if (op.t === 'text') {
+          if (!op.v) return;
+          doc.setFont(op.f, 'normal'); doc.setFontSize(op.s); doc.setTextColor(op.c);
+          doc.text(String(op.v), op.x, op.y, { align: op.a || 'left', charSpace: op.cs || 0 });
+        }
+      });
+    });
+    return doc;
+  }
+
+  var api = { layout: layout, build: build, longDate: longDate, PAGE: PAGE, MIN_PT: MIN_PT };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else { root.RS = root.RS || {}; root.RS.pdf = api; }
+})(typeof window !== 'undefined' ? window : this);

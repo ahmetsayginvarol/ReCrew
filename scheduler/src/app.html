@@ -29,11 +29,13 @@
   </nav>
   <div class="spacer"></div>
   <button class="btn" data-act="undo" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↶<span class="lbl"> Undo</span></button>
-  <button class="btn" data-act="print" title="Print the schedule (A4 landscape)">🖶<span class="lbl"> Print</span></button>
+  <button class="btn" data-act="print" title="Open the schedule as a PDF to print (A4 landscape)">🖶<span class="lbl"> Print</span></button>
   <button class="btn primary" data-act="excel" title="Excel file in the on-board layout, for Crew Assigner">⤓<span class="lbl"> Excel</span></button>
   <div class="menu-wrap">
     <button class="btn" data-act="menu" aria-haspopup="true" title="More">☰</button>
     <div class="menu" id="menu">
+      <button data-act="pdf">Save the schedule as PDF</button>
+      <hr>
       <button data-act="importsched">Import a schedule (Excel)…</button>
       <button data-act="importmaster">Import the crew master list…</button>
       <hr>
@@ -76,7 +78,6 @@
   <section id="tab-rules" class="tab page"></section>
 </main>
 
-<div id="print" aria-hidden="true"></div>
 <div id="toast" role="status"></div>
 <input type="file" id="fileSched" accept=".xlsx,.xls,.xlsm" hidden>
 <input type="file" id="fileMaster" accept=".xlsx,.xls,.xlsm,.csv" hidden>
@@ -85,6 +86,8 @@
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 
 <script>/*__XLSX__*/</script>
+<script>/*__JSPDF__*/</script>
+<script>/*__FONTS__*/</script>
 <script>/*__PARSER__*/</script>
 <script>/*__TIME__*/</script>
 <script>/*__REST__*/</script>
@@ -92,6 +95,7 @@
 <script>/*__MASTER__*/</script>
 <script>/*__MODEL__*/</script>
 <script>/*__LAYOUT__*/</script>
+<script>/*__PDF__*/</script>
 <script>/*__STORE__*/</script>
 <script>/*__APP__*/</script>
 </body>

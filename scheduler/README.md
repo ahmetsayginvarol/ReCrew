@@ -1,6 +1,6 @@
 # ReCrew Scheduler
 
-ReCrew Scheduler builds the daily breakfast and lunch crew schedule: the main dining room (MDR) and the W.F.M / Horizon Court duties. It checks MLC rest rules on every change, prints the on-board layout, and saves an Excel file that Crew Assigner reads as it is.
+ReCrew Scheduler builds the daily breakfast and lunch crew schedule: the main dining room (MDR) and the W.F.M / Horizon Court duties. It checks MLC rest rules on every change, prints a designed PDF for the notice board, and saves an Excel file that Crew Assigner reads as it is.
 
 Dinner is not planned here; it has its own schedule. Its fixed hours (16:40–23:00 by default) still count in the rest checks.
 
@@ -33,7 +33,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - Tick "closed" to close a station for the day. Leads appear on the ST # line (set "Leads this group" on the Timeline).
   - Notes (amber, not errors): people on the duty without a station, open stations with nobody, someone on two places.
   - A new day made from another day's team keeps its chart. Anyone taken off the duty loses their place.
-  - Print and Excel put the chart in the left half of the MDR page and the other MDR groups on the right. Until someone has a station, the duty prints as a plain list. Anyone still without a station goes on rows with no number under the stations, as on board.
+  - The PDF shows the chart as a table, closed stations greyed out. Excel puts the chart in the left half of the MDR page and the other MDR groups on the right. Until someone has a station, the duty prints as a plain list. Anyone still without a station goes on rows with no number under the stations, as on board.
   - Like a schedule from the ship, Crew Assigner treats a chart with stations as another dining room and leaves it out (or reads it, with each person's station, if asked to read every room).
   - Importing a schedule reads the chart too, closed stations included, and can take the file's stations and tables as the station list.
 - **Checks** (live, red): MLC 2006 A2.3 rest and availability.
@@ -42,11 +42,17 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - Availability: before sign-on, after sign-off, day off, left the list, two places at once (dinner included).
   - "Signs off this week" is a note, not an error.
   - Every check has a **Show me** link.
-- **Print** (one A4 landscape page per sheet, in two halves, with letters as big as fit) and **Excel** in the same layout.
+- **Print** makes a PDF (A4 landscape, one page per sheet when it fits) and opens it in a new tab, where Edge prints it or saves it. ☰ → **Save the schedule as PDF** downloads it.
+  - Each duty is a card: its colour, name, number of people and hours on top; leads with a LEAD tag; then numbered names, with personal hours or a note in grey at the right.
+  - The station chart is a table: ST, tables, two names; closed stations greyed out; station colours kept.
+  - Cards flow down the columns; a long one continues in the next column with its header repeated.
+  - The letters are made as big as fit the page (15 pt at most) without cutting a name short; the station chart and the other duties each get their own size.
+  - Made with jsPDF and the Inter font (SIL Open Font License, `scheduler/fonts/`), both inside the one file.
+- **Excel** in the on-board layout, for Crew Assigner.
   - Headers are written as `LUNCH W.F.M 09:30-11:00 & 11:30-16:00`.
   - Leads are dark rows above their group.
   - Personal hours and notes go in brackets after the name.
-  - While red problems remain, printing or exporting asks for a reason. The reason is logged (Rules → Go-aheads).
+- While red problems remain, printing or exporting asks for a reason. The reason is logged (Rules → Go-aheads).
 
 The rest check is a planning pre-check. The ship's hours-of-rest system stays the official record.
 
@@ -68,6 +74,7 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
   - name matching;
   - the day checks;
   - the Excel export, read back with Crew Assigner's `src/parser.js` and imported back into the Scheduler;
+  - the PDF layout: everyone printed in full, nothing outside the page, one page per sheet, big letters on small days;
   - the station chart: placing, swapping, closing, carrying to a new day, the Excel layout, Crew Assigner's reading of it, and the import (a real schedule is tested too when one is in `fixtures/real/`).
 - **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload.
 - **Test files:** `make-fixtures.js` writes made-up files in the shape of the real ones to `scheduler/test/fixtures/` (not in git). Real schedules contain names, so they stay out of the repository too. Put them in the same folder.
@@ -81,7 +88,9 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
 | `src/names.js` | Name keys and fuzzy matching. |
 | `src/master.js` | Master list: header detection, learned mapping, records, filter, review of changes. |
 | `src/model.js` | The state, day checks, coverage, new day from a template, schedule import. |
-| `src/layout.js` | The on-board layout for print and Excel (xlsx-js-style). |
+| `src/layout.js` | The groups of each sheet, and the on-board Excel layout (xlsx-js-style). |
+| `src/pdf.js` | The printed schedule as a PDF: layout engine and drawing (jsPDF, Inter). |
+| `fonts/` | Inter Regular, SemiBold and Bold, cut down to Latin letters, with their licence. |
 | `src/store.js` | IndexedDB storage and JSON backups. |
 | `src/app.*` | The screens. |
 | `build.js` | Inlines everything (and Crew Assigner's reader) into one file. |

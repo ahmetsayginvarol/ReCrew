@@ -154,7 +154,6 @@ dialog::backdrop{background:rgba(14,34,51,.45)}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--nav);color:#fff;padding:10px 16px;border-radius:9px;opacity:0;pointer-events:none;transition:opacity .25s;max-width:90vw;z-index:200}
 #toast.show{opacity:1}
 
-/* ---------- print: one A4 landscape page per sheet, two halves ---------- */
 /* ---------- station chart ---------- */
 .viewbar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:#fff;position:sticky;left:0}
 .viewbar .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -184,32 +183,6 @@ table.stc tr.closed td.sl{background:#bfbfbf;color:#444;text-align:center;font-w
 table.stc td.cl{width:64px;text-align:center;font-size:12px;color:var(--muted)}
 table.stc tr.free td.lb{color:var(--muted);font-weight:400;font-size:11.5px}
 .target-hint table.stc td.sl{cursor:copy;background:var(--accent-soft)}
-.pg table.pst{border-collapse:collapse;width:100%}
-.pg table.pst td{border:1px solid #999;padding:.04em .3em;vertical-align:top}
-.pg table.pst td.l{text-align:center;font-weight:700;white-space:nowrap;width:3.2em}
-.pg table.pst td.t{font-size:.82em}
-.pg table.pst td.x{background:#bfbfbf;text-align:center}
-.pg table.pst td.ld{background:#1f3864;color:#fff;font-weight:700}
-#print{display:none}
-@page{size:A4 landscape;margin:8mm}
-@media print{
-  body{display:block;height:auto;overflow:visible;background:#fff}
-  #top,#main,#toast,dialog{display:none!important}
-  #print{display:block}
-}
-.pp{width:281mm;height:193mm;overflow:hidden;page-break-after:always;break-after:page;display:grid;grid-template-columns:1fr 1fr;gap:6mm;font-family:Arial,Helvetica,sans-serif;color:#000}
-.pp:last-child{page-break-after:auto;break-after:auto}
-.ph{display:flex;flex-direction:column}
-.ph .pt{font-weight:700;text-align:center;font-size:1.25em;border-bottom:2px solid #000;padding-bottom:.15em}
-.ph .pd{display:flex;justify-content:space-between;font-weight:700;margin:.2em 0 .4em}
-.pg{margin-bottom:.45em}
-.pg .gh{background:#d9d9d9;font-weight:700;padding:.12em .35em;border:1px solid #999}
-.pg .ld{background:#1f3864;color:#fff;font-weight:700;padding:.08em .35em;border:1px solid #999}
-.pg .nr{display:grid;grid-template-columns:2em 1fr;border:1px solid #bbb;border-top:0}
-.pg .nr span:first-child{text-align:center;border-right:1px solid #bbb}
-.pg .nr span:last-child{padding-left:.35em}
-.pf{margin-top:auto;font-size:.7em;color:#555;font-style:italic}
-
 /* ---------- narrow screens: board panels stack ---------- */
 @media (max-width:1100px){
   #tab-board{grid-template-columns:200px minmax(0,1fr)}

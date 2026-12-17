@@ -157,18 +157,19 @@ test('Excel export asks for a reason while problems remain, logs it, and Crew As
   assert.strictEqual(res.meta.port, 'St Lucia');
 });
 
-test('print: one page per sheet, big letters', async () => {
-  await page.evaluate(() => { window.print = () => { window.__printed = true; }; });
+test('print: a designed PDF, one page per sheet, opened for printing; Save as PDF downloads it', async () => {
+  await page.evaluate(() => { window.open = (url) => { window.__opened = url; return {}; }; });
   await page.click('[data-act="print"]');
   await page.fill('#ovReason', 'Demo');
   await dlgButton('Go ahead');
-  const info = await page.evaluate(() => ({ pages: document.querySelectorAll('#print .pp').length, sizes: [...document.querySelectorAll('#print .pp')].map(p => parseFloat(p.style.fontSize)), printed: window.__printed }));
-  assert.strictEqual(info.pages, 2);
-  assert.ok(info.printed);
-  info.sizes.forEach(s => assert.ok(s >= 11, 'font ' + s + 'px'));
-  await page.emulateMedia({ media: 'print' });
-  await page.pdf({ path: path.join(SHOTS, 'print.pdf'), format: 'A4', landscape: true, printBackground: true });
-  await page.emulateMedia({ media: 'screen' });
+  await page.waitForFunction(() => window.__opened);
+  const pdf = await page.evaluate(async () => { const r = await fetch(window.__opened); const t = await (await r.blob()).text(); return { head: t.slice(0, 5), pages: (t.match(/\/Type \/Page\b/g) || []).length }; });
+  assert.strictEqual(pdf.head, '%PDF-');
+  assert.strictEqual(pdf.pages, 2);
+  await page.click('[data-act="menu"]');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="pdf"]').then(() => page.fill('#ovReason', 'Demo')).then(() => dlgButton('Go ahead'))]);
+  assert.match(dl.suggestedFilename(), /^Crew schedule 2026-12-06\.pdf$/);
+  await dl.saveAs(path.join(SHOTS, 'print.pdf'));
 });
 
 test('stations: drop a name on a place, tap a name then a place, move by the list, close a station', async () => {

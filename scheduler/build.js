@@ -6,11 +6,16 @@ const safe = s => s.replace(/<\/script/gi, '<\\/script');
 const parts = {
   CSS: 'scheduler/src/app.css',
   XLSX: 'node_modules/xlsx-js-style/dist/xlsx.bundle.js',   /* SheetJS with cell styles: reads schedules, writes the styled Excel */
+  JSPDF: 'node_modules/jspdf/dist/jspdf.umd.min.js',          /* the printed schedule as a PDF */
   PARSER: 'src/parser.js',                                     /* Crew Assigner's schedule reader, shared */
   TIME: 'scheduler/src/time.js', REST: 'scheduler/src/rest.js', NAMES: 'scheduler/src/names.js', MASTER: 'scheduler/src/master.js',
-  MODEL: 'scheduler/src/model.js', LAYOUT: 'scheduler/src/layout.js', STORE: 'scheduler/src/store.js', APP: 'scheduler/src/app.js'
+  MODEL: 'scheduler/src/model.js', LAYOUT: 'scheduler/src/layout.js', PDF: 'scheduler/src/pdf.js', STORE: 'scheduler/src/store.js', APP: 'scheduler/src/app.js'
 };
+/* the Inter font (SIL Open Font License, scheduler/fonts/OFL.txt), cut down to Latin letters, for the PDF */
+const font = n => fs.readFileSync(path.join(root, 'scheduler/fonts', n)).toString('base64');
+const FONTS = 'window.RS_FONTS=' + JSON.stringify({ regular: font('Inter-Regular.ttf'), semibold: font('Inter-SemiBold.ttf'), bold: font('Inter-Bold.ttf') }) + ';';
 let html = rd('scheduler/src/app.html');
+html = html.replace('/*__FONTS__*/', () => FONTS);
 for (const [k, p] of Object.entries(parts)) {
   const mark = '/*__' + k + '__*/';
   if (!html.includes(mark)) throw new Error('missing ' + mark);

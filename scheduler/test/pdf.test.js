@@ -1,0 +1,78 @@
+/* The printed schedule as a PDF: everyone on it, nothing outside the page, one page per sheet when it fits,
+   letters as big as fit, the station chart as a table. */
+const test = require('node:test');
+const assert = require('node:assert');
+const { jsPDF } = require('jspdf');
+const M = require('../src/model.js');
+const PDF = require('../src/pdf.js');
+
+const ISO = '2026-12-06';
+const FIRST = ['Juan Miguel', 'Chinedu Paul', 'Wei Ming', 'Kwame Kofi', 'Ana Lisa', 'Kelly Ann', 'Alex Molina', 'José Luis', 'Thi Hoa', 'Anna Maria'];
+const LAST = ['Dela Cruz', 'Okoro', 'Tan', 'Mensah', 'Ramos', 'Newman', 'Malto', 'Muñoz', 'Nguyen', 'Kowalski', 'Fernandes', 'Santos'];
+function day(n, stations) {
+  const S = M.empty();
+  for (let i = 0; i < n; i++) S.crew['c' + i] = { id: 'c' + i, name: LAST[i % LAST.length] + (i >= LAST.length ? ' ' + LAST[(i * 7) % LAST.length] : '') + ', ' + FIRST[i % FIRST.length], fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
+  M.newDay(S, ISO, 'port', 'St Lucia');
+  const ds = M.dutyList(S).filter(d => d.ranges.port.length);
+  for (let i = 0; i < n; i++) {
+    const d = stations && i < 40 ? ds.find(x => x.name === 'BREAKFAST MDR') : ds[i % ds.length];
+    const a = M.addAssign(S, ISO, 'c' + i, d.id);
+    if (i === 3) a.ranges = [[390, 600]];
+    if (i === 5) a.note = 'Trainee';
+  }
+  if (stations) {
+    const bd = M.dutyList(S).find(x => x.name === 'BREAKFAST MDR').id;
+    S.days[ISO].assigns.filter(a => a.duty === bd).slice(0, 2).forEach(a => { a.lead = true; });
+    let k = 2;
+    S.stations.forEach((st, i) => {
+      if (i % 5 === 0) { M.setClosed(S, ISO, bd, st.id, true); return; }
+      for (let j = 0; j < 2 && k < 40; j++, k++) M.place(S, ISO, bd, st.id, j, 'c' + k);
+    });
+  }
+  return S;
+}
+function doc() { return new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }); }
+function pages(S) {
+  const d = doc();
+  ['Inter', 'InterSemi', 'InterBold'].forEach((n, i) => { const f = ['Regular', 'SemiBold', 'Bold'][i]; d.addFileToVFS(n + '.ttf', require('fs').readFileSync(__dirname + '/../fonts/Inter-' + f + '.ttf').toString('base64')); d.addFont(n + '.ttf', n, 'normal'); });
+  return PDF.layout(S, ISO, { doc: d });
+}
+
+for (const [label, n, st] of [['a small day', 12, false], ['a full day', 90, false], ['a day with the station chart', 75, true]]) {
+  test(label + ': everyone printed in full, inside the page, one page per sheet', () => {
+    const S = day(n, st), pg = pages(S);
+    assert.deepStrictEqual(pg.map(p => p.sheet), ['MDR', 'WFM']);
+    const names = pg.flatMap(p => p.ops.filter(o => o.kind === 'name'));
+    const want = [...new Set(S.days[ISO].assigns.map(a => S.crew[a.crew].name))].sort();
+    assert.deepStrictEqual([...new Set(names.map(o => o.full))].sort(), want);
+    assert.deepStrictEqual(names.filter(o => o.v !== o.full).map(o => o.full), [], 'no name cut short');
+    pg.forEach(p => {
+      assert.ok(p.size >= PDF.MIN_PT, 'size ' + p.size);
+      p.ops.forEach(o => {
+        const xs = o.t === 'line' ? [o.x1, o.x2] : [o.x, o.x + (o.w || 0)], ys = o.t === 'line' ? [o.y1, o.y2] : [o.y, o.y + (o.h || 0)];
+        xs.concat(ys).forEach(v => assert.ok(v >= 0 && v <= 297 + 0.01, JSON.stringify(o)));
+        ys.forEach(v => assert.ok(v <= 210 + 0.01, JSON.stringify(o)));
+      });
+    });
+  });
+}
+
+test('small days get big letters', () => {
+  assert.ok(pages(day(12))[0].size >= 14);
+});
+
+test('the chart: closed stations, leads, personal hours and notes', () => {
+  const S = day(75, true), ops = pages(S)[0].ops, txt = ops.filter(o => o.t === 'text').map(o => o.v);
+  assert.ok(txt.filter(v => v === 'CLOSED').length >= 5);
+  assert.strictEqual(txt.filter(v => v === 'LEAD').length, 2);
+  assert.ok(txt.includes('06:30-10:00'), 'personal hours');
+  assert.ok(txt.includes('Trainee'));
+  assert.ok(txt.includes('3 · 4 · 5 · 6 · 7'), 'tables of ST 1');
+});
+
+test('the PDF itself: Inter embedded, two pages', () => {
+  const d = PDF.build(jsPDF, day(75, true), ISO, { printedAt: '6 Dec 09:00' }), out = d.output();
+  assert.ok(out.startsWith('%PDF-'));
+  assert.strictEqual(d.getNumberOfPages(), 2);
+  assert.match(out, /Inter/);
+});

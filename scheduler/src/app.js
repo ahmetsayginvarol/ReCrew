@@ -399,40 +399,29 @@
       });
   }
 
-  /* ---------------- print ---------------- */
-  function buildPrint() {
-    var sh = L.sheets(S, ui.iso), host = $('#print');
-    host.innerHTML = sh.map(function (s) {
-      return '<div class="pp">' + s.halves.map(function (gs) {
-        return '<div class="ph"><div class="pt">' + esc(s.title) + '</div><div class="pd"><span>' + esc(s.date) + '</span><span>' + esc((s.port ? s.port + ' · ' : '') + s.kind) + '</span></div>' +
-          gs.map(function (g) {
-            if (g.chart) {
-              var lp = g.leadPair, lrows = '';
-              for (var i = 0; i < Math.max(2, lp.length); i += 2) lrows += '<tr><td class="l">' + (i ? '' : 'ST #') + '</td><td class="t"></td><td' + (lp[i] ? ' class="ld"' : '') + '>' + esc(lp[i] || '') + '</td><td' + (lp[i + 1] ? ' class="ld"' : '') + '>' + esc(lp[i + 1] || '') + '</td></tr>';
-              return '<div class="pg"><div class="gh">' + esc(g.header) + '</div><table class="pst">' + lrows + g.stations.map(function (x) {
-                var bg = x.tint ? ' style="background:#' + esc(x.tint) + '"' : '';
-                return '<tr><td class="l"' + bg + '>' + esc(x.label) + '</td><td class="t"' + bg + '>' + esc(x.tables) + '</td>' +
-                  (x.closed ? '<td class="x">CLOSED</td><td class="x">CLOSED</td>' : '<td' + bg + '>' + esc(x.names[0]) + '</td><td' + bg + '>' + esc(x.names[1]) + '</td>') + '</tr>';
-              }).join('') + '</table></div>';
-            }
-            return '<div class="pg">' + g.leads.map(function (l) { return '<div class="ld">' + esc(l.text) + '</div>'; }).join('') + '<div class="gh">' + esc(g.header) + '</div>' +
-              g.rows.map(function (r) { return '<div class="nr"><span>' + r.n + '</span><span>' + esc(r.text) + '</span></div>'; }).join('') + '</div>';
-          }).join('') + '<div class="pf">Subject to change · 24-hour ship time</div></div>';
-      }).join('') + '</div>';
-    }).join('');
-    /* the biggest letters that still fit the page, so it reads from a metre away */
-    host.style.cssText = 'display:block;position:fixed;left:-20000px;top:0';
-    $$('.pp', host).forEach(function (pg) {
-      var fs = 22;
-      for (; fs > 7; fs -= 0.5) {
-        pg.style.fontSize = fs + 'px';
-        if ($$('.ph', pg).every(function (h) { return h.scrollHeight <= pg.clientHeight + 1; })) break;
-      }
-    });
-    host.style.cssText = '';
-    return sh.length;
+  /* ---------------- print: a designed PDF (scheduler/src/pdf.js) ---------------- */
+  function makePdf() {
+    var now = new Date();
+    var at = T.dateText(T.today()) + ' ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+    return RS.pdf.build(window.jspdf.jsPDF, S, ui.iso, { colorOf: color, printedAt: at });
   }
-  function doPrint() { gate('print', function () { if (!buildPrint()) { toast('Nobody to print on this day.'); return; } window.print(); }); }
+  function pdfName() { return 'Crew schedule ' + ui.iso + '.pdf'; }
+  /* Print opens the PDF in a new tab (Edge's PDF viewer prints it, or saves it); Save downloads it */
+  function doPrint() {
+    gate('print', function () {
+      if (!L.sheets(S, ui.iso).length) { toast('Nobody to print on this day.'); return; }
+      var doc = makePdf(), url = URL.createObjectURL(doc.output('blob'));
+      var w = window.open(url, '_blank');
+      if (!w) { doc.save(pdfName()); toast('The PDF was saved (the browser did not open a new tab). Open it to print.', 6000); }
+      setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+    });
+  }
+  function doPdf() {
+    gate('save a PDF', function () {
+      if (!L.sheets(S, ui.iso).length) { toast('Nobody on this day.'); return; }
+      makePdf().save(pdfName()); toast('PDF saved.');
+    });
+  }
   function doExcel() {
     gate('export', function () {
       var wb = L.toWorkbook(XLSX, S, ui.iso);
@@ -702,6 +691,7 @@
     if (act === 'dayinfo') { if (day()) openDayInfo(); else { ui.tab = 'board'; render(); } return; }
     if (act === 'undo') return undo();
     if (act === 'print') return doPrint();
+    if (act === 'pdf') return doPdf();
     if (act === 'excel') return doExcel();
     if (act === 'makeday') return makeDay();
     if (act === 'importsched') { $('#fileSched').value = ''; $('#fileSched').click(); return; }
@@ -850,7 +840,6 @@
       document.addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
       });
-      window.addEventListener('afterprint', function () { $('#print').innerHTML = ''; });
       render();
     });
   }
