@@ -275,6 +275,46 @@ test('switch team: two shifts swap their people', async () => {
   assert.deepStrictEqual(on(S, a), A0);
 });
 
+test('right-click a person: add a second duty; an overlapping one opens its times', async () => {
+  const D = '2026-12-07';
+  let S = await state();
+  const row = page.locator('#gantt .grow[data-row]').first();
+  const cid = await row.getAttribute('data-row');
+  const n0 = S.days[D].assigns.filter(a => a.crew === cid).length;
+  await row.locator('.glabel').click({ button: 'right' });
+  await page.waitForSelector('#ctx:not([hidden])');
+  assert.match(await page.locator('#ctx .cx-t').innerText(), /add (second|another) duty/i);
+  await page.screenshot({ path: path.join(SHOTS, 'second-duty-menu.png') });
+  /* a duty that does not overlap */
+  const clean = page.locator('#ctx button[data-cx="add"]:not(:has(.tag))').first();
+  const did = await clean.getAttribute('data-did');
+  await clean.click();
+  assert.ok(await page.locator('#ctx').isHidden());
+  S = await state();
+  const mine = S.days[D].assigns.filter(a => a.crew === cid);
+  assert.strictEqual(mine.length, n0 + 1);
+  const added = mine.find(a => a.duty === did);
+  assert.deepStrictEqual(added.ranges, S.duties[did].ranges.sea);
+  /* one that overlaps: the times open to trim */
+  await page.locator('#gantt .grow[data-row="' + cid + '"] .bar[data-a]').first().click({ button: 'right' });
+  assert.ok(await page.locator('#ctx button[data-cx="edit"]').count(), 'a bar offers to edit its duty');
+  const over = page.locator('#ctx button[data-cx="add"]:has(.tag)').first();
+  if (await over.count()) {
+    const did2 = await over.getAttribute('data-did');
+    await over.click();
+    await page.waitForSelector('#dlg[open] #aTimes');
+    await page.fill('#aTimes', '20:00-21:00');
+    await dlgButton('Save');
+    S = await state();
+    assert.deepStrictEqual(S.days[D].assigns.find(a => a.crew === cid && a.duty === did2).ranges, [[1200, 1260]]);
+    await page.click('[data-act="undo"]');
+    await page.click('[data-act="undo"]');
+  } else { await page.keyboard.press('Escape'); assert.fail('expected a duty that overlaps on this day'); }
+  await page.click('[data-act="undo"]');
+  S = await state();
+  assert.strictEqual(S.days[D].assigns.filter(a => a.crew === cid).length, n0);
+});
+
 test('master list filter: ticks are kept even when the import is cancelled', async () => {
   await page.click('[data-tab="roster"]');
   await page.evaluate(() => { document.querySelector('#fileMaster').value = ''; });

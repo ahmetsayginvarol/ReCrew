@@ -369,6 +369,72 @@
   }
   function closeDlg() { var d = $('#dlg'); if (d.open) d.close(); dlgHandler = null; }
 
+  /* ---- right-click menu on a person of the day: add a second duty, edit, take off ---- */
+  function overlaps(cid, ranges, skip) {
+    var d = day(), hit = [];
+    d.assigns.forEach(function (a) {
+      if (a.crew !== cid || a.id === skip) return;
+      if (a.ranges.some(function (r) { return ranges.some(function (q) { return q[0] < r[1] && r[0] < q[1]; }); })) hit.push(S.duties[a.duty] ? S.duties[a.duty].name : 'duty');
+    });
+    return hit;
+  }
+  function closeCtx() { var m = $('#ctx'); if (m) m.hidden = true; }
+  function openCtx(cid, aid, x, y) {
+    var d = day(); if (!d || !S.crew[cid]) return;
+    var mine = d.assigns.filter(function (a) { return a.crew === cid; });
+    var a = aid ? findAssign(aid) : null, ax = a && S.duties[a.duty];
+    var addable = runningDuties().filter(function (x2) { return !mine.some(function (m) { return m.duty === x2.id; }) && (x2.ranges[d.kind] || []).length; });
+    /* the other location first: someone on the MDR is most likely wanted in the W.F.M, and the other way round */
+    var here = {}; mine.forEach(function (m) { if (S.duties[m.duty]) here[S.duties[m.duty].sheet] = 1; });
+    addable.sort(function (p1, p2) { return (here[p1.sheet] ? 1 : 0) - (here[p2.sheet] ? 1 : 0) || (p1.sheet < p2.sheet ? -1 : p1.sheet > p2.sheet ? 1 : 0) || p1.order - p2.order; });
+    var h = '<div class="cx-h"><b>' + esc(name(cid)) + '</b><small>' + esc(mine.map(function (m) { return S.duties[m.duty] ? S.duties[m.duty].name : ''; }).join(' · ') || 'no duty yet') + '</small></div>' +
+      '<div class="cx-sub"><div class="cx-t">' + (mine.length ? (mine.length === 1 ? 'Add second duty' : 'Add another duty') : 'Add a duty') + '</div>' +
+      (addable.length ? addable.map(function (x2, i) {
+        var ov = overlaps(cid, x2.ranges[d.kind]);
+        var head = (!i || addable[i - 1].sheet !== x2.sheet) ? '<div class="cx-loc">' + esc((S.settings.sheets && S.settings.sheets[x2.sheet]) || x2.sheet) + '</div>' : '';
+        return head + '<button type="button" data-cx="add" data-cid="' + cid + '" data-did="' + x2.id + '"><span class="sw" style="background:' + color(x2.id) + '"></span>' + esc(x2.name) + ' <span class="muted">' + esc(T.rangesText(x2.ranges[d.kind])) + '</span>' +
+          (ov.length ? ' <span class="tag warn" title="Overlaps ' + esc(ov.join(', ')) + '">overlaps</span>' : '') + '</button>';
+      }).join('') : '<small>Every duty of this day is taken.</small>') + '</div><hr>' +
+      (a ? '<button type="button" data-cx="edit" data-aid="' + a.id + '">Edit ' + esc(ax ? ax.name : 'duty') + '…</button>' : '') +
+      '<button type="button" data-cx="crewday" data-cid="' + cid + '">Day details…</button>' +
+      (a ? '<button type="button" data-cx="off" data-aid="' + a.id + '" class="danger">Take off ' + esc(ax ? ax.name : 'this duty') + '</button>' : '');
+    var m = $('#ctx');
+    if (!m) { m = document.createElement('div'); m.id = 'ctx'; m.className = 'ctx'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
+    m.innerHTML = h; m.hidden = false;
+    var w = m.offsetWidth, hh = m.offsetHeight;
+    m.style.left = Math.max(4, Math.min(x, innerWidth - w - 6)) + 'px';
+    m.style.top = Math.max(4, Math.min(y, innerHeight - hh - 6)) + 'px';
+    var f = m.querySelector('button'); if (f) f.focus();
+  }
+  /* a second duty with its own hours; when they overlap the first, the times open to trim */
+  function addSecond(cid, dutyId) {
+    var d = day(), x = S.duties[dutyId], ov = overlaps(cid, x.ranges[d.kind] || []), id;
+    change(function () { id = M.addAssign(S, ui.iso, cid, dutyId).id; });
+    if (ov.length) { toast(name(cid) + ' → ' + x.name + '. Its hours overlap ' + ov.join(', ') + ': set the times for this duty.', 6000); openAssign(id); }
+    else toast(name(cid) + ' → ' + x.name + ' as well.');
+  }
+  function onCtxClick(t) {
+    var k = t.getAttribute('data-cx'); closeCtx();
+    if (k === 'add') return addSecond(t.getAttribute('data-cid'), t.getAttribute('data-did'));
+    if (k === 'edit') return openAssign(t.getAttribute('data-aid'));
+    if (k === 'crewday') return openCrewDay(t.getAttribute('data-cid'));
+    if (k === 'off') { var aid = t.getAttribute('data-aid'); change(function () { var dd = day(); dd.assigns = dd.assigns.filter(function (x) { return x.id !== aid; }); }); }
+  }
+  function onContext(e) {
+    if (!day() || ui.tab !== 'board') return;
+    var t = e.target.closest('.bar[data-a], .grow[data-row], [data-schip], td.sl.filled');
+    if (!t) { closeCtx(); return; }
+    var cid = null, aid = null;
+    if (t.hasAttribute('data-a')) { aid = t.getAttribute('data-a'); var a = findAssign(aid); cid = a && a.crew; }
+    else if (t.hasAttribute('data-row')) cid = t.getAttribute('data-row');
+    else if (t.hasAttribute('data-schip')) cid = t.getAttribute('data-schip');
+    else { var sel = t.querySelector('select'); cid = sel && sel.value.replace(/^\+/, ''); }
+    if (!cid) return;
+    if (!aid && ui.view !== 'timeline') { var on = day().assigns.filter(function (x) { return x.crew === cid && x.duty === ui.view; })[0]; aid = on && on.id; }
+    e.preventDefault();
+    openCtx(cid, aid, e.clientX, e.clientY);
+  }
+
   function openAssign(aid) {
     var a = findAssign(aid); if (!a) return;
     var d = day();
@@ -399,12 +465,13 @@
       '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
       '<select id="cdDin"><option value="default"' + (dn === 'default' ? ' selected' : '') + '>As usual for this person (' + (p.dinner === false ? 'no dinner' : 'works dinner') + ')</option><option value="yes"' + (dn === 'yes' ? ' selected' : '') + '>Works dinner</option><option value="no"' + (dn === 'no' ? ' selected' : '') + '>No dinner</option></select>' +
       '<label class="f"><input type="checkbox" id="cdOff"' + (off ? ' checked' : '') + '> Day off on ' + esc(T.dateText(ui.iso)) + '</label>' +
+      '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length && !d.assigns.some(function (a) { return a.crew === cid && a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(x.ranges[d.kind])) + '</option>'; }).join('') + '</select>' +
       '<label class="f">Notes</label><textarea id="cdNotes">' + esc(p.notes || '') + '</textarea>',
       [{ id: 'rm', label: 'Take off this day', cls: 'danger' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Save', cls: 'primary' }],
       function (act) {
         if (act === 'cancel') return closeDlg();
         if (act === 'rm') { closeDlg(); change(function () { var dd = day(); dd.assigns = dd.assigns.filter(function (x) { return x.crew !== cid; }); }); return; }
-        var din = $('#cdDin').value, offv = $('#cdOff').checked, notes = $('#cdNotes').value;
+        var din = $('#cdDin').value, offv = $('#cdOff').checked, notes = $('#cdNotes').value, add = $('#cdAdd').value;
         closeDlg();
         change(function () {
           var q = S.crew[cid], dd = day();
@@ -413,6 +480,7 @@
           q.daysOff = (q.daysOff || []).filter(function (x) { return x !== ui.iso; }); if (offv) q.daysOff.push(ui.iso);
           q.notes = notes;
         });
+        if (add) addSecond(cid, add);
       });
   }
 
@@ -890,7 +958,9 @@
       S = st ? M.upgrade(st) : M.empty();
       var planned = Object.keys(S.days).sort();
       if (!S.days[ui.iso] && planned.length) { var after = planned.filter(function (k) { return k >= ui.iso; }); ui.iso = after[0] || planned[planned.length - 1]; }
-      document.addEventListener('click', onClick);
+      document.addEventListener('click', function (e) { var c = e.target.closest('[data-cx]'); if (c) return onCtxClick(c); if (!e.target.closest('#ctx')) closeCtx(); onClick(e); });
+      document.addEventListener('contextmenu', onContext);
+      window.addEventListener('scroll', closeCtx, true); window.addEventListener('resize', closeCtx);
       document.addEventListener('change', onChange);
       document.addEventListener('input', onInput);
       document.addEventListener('dragstart', onDragStart);
@@ -906,6 +976,7 @@
       $('#dlgForm').addEventListener('submit', function (e) { e.preventDefault(); if (dlgHandler) dlgHandler('ok'); });   /* Enter in a field */
       document.addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
+        if (e.key === 'Escape') closeCtx();
       });
       render();
     });

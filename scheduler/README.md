@@ -26,6 +26,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - click a bar for exact times, lead, note or a change of duty;
   - a headcount curve per duty, with its target line;
   - a new day starts empty, or from another day's team with the right sea/port times.
+- **Two places in a day** (right-click a person on the timeline, a bar, or a name on the station chart): "Add second duty" lists the duties of the day not yet theirs, the other location (MDR or W.F.M) first, each with its hours and an "overlaps" mark. A duty that overlaps opens the times to trim. The same menu edits the duty that was clicked, takes the person off it, or opens Day details, which also has an "Add a duty" list for touch screens.
 - **Switch team** (button above the timeline): pick two shifts, e.g. BREAKFAST MDR OPENING and BREAKFAST MDR. Everyone on the first goes to the second and the other way round. They take the new shift's hours (personal hours are reset, and the message names whose), and keep their lead mark and note. Someone on both stays on both. When both shifts have a station chart, the charts go with their teams. Undo puts it back.
 - **MDR stations:** the breakfast and lunch station charts, in the layout used on board: ST # | tables | two names, CLOSED in grey.
   - Templates → "MDR stations": the list of stations and their tables, with colours (blue, yellow …), and rows like PASTRY, TOAST, STBY / SET-UP and HOST. Templates → duties: tick "Stations" for the duties that have the chart (BREAKFAST MDR and LUNCH MDR to start with). Lunch has its chart on the days LUNCH MDR runs, that is, on the days it has times in Templates or people on it.
@@ -79,7 +80,7 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
   - the PDF layout: everyone printed in full, nothing outside the page, one page per sheet, big letters on small days;
   - lunch (`lunch.test.js`): copying breakfast stations to lunch, Switch team, both charts through Excel, Crew Assigner and the import, and the PDF page for lunch;
   - the station chart: placing, swapping, closing, carrying to a new day, the Excel layout, Crew Assigner's reading of it, and the import (a real schedule is tested too when one is in `fixtures/real/`).
-- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams.
+- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams, add a second duty from the right-click menu.
 - **Test files:** `make-fixtures.js` writes made-up files in the shape of the real ones to `scheduler/test/fixtures/` (not in git). Real schedules contain names, so they stay out of the repository too. Put them in the same folder.
 
 ## Source
