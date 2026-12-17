@@ -4,3 +4,4 @@ test/shots/
 *.log
 scheduler/test/fixtures/
 scheduler/test/shots/
+*.zip
