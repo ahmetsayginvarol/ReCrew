@@ -115,3 +115,36 @@ test('matching: exact, alias, suggestion for typos or a missing middle name, non
   assert.deepStrictEqual([m.how, m.id], ['suggest', 'a']);
   assert.strictEqual(N.match('Smith, John', people).how, 'none');
 });
+
+test('a list headed like the ship\'s crew list: Dept4, Job4, Rank4, Date On, Date Leave', () => {
+  const D = (y, m, d) => new Date(Date.UTC(y, m - 1, d));
+  const rows = [['No', 'StaffNo', 'Surname', 'Forenames', 'Dept4', 'Job4', 'Rank4', 'Date On', 'Join_Port', 'Gender', 'Cabin', 'Date Leave', 'Leave_port'],
+    [1, '100001', 'Cruz', 'Juan Miguel', 'REST', 'RMGR', 'WTR', D(2026, 9, 24), 'Malta', 'Male', '4515', D(2027, 6, 30), 'Malta'],
+    [2, '100002', 'Tan', 'Wei', 'GALL', '1CBT', '1CBU', D(2026, 11, 10), 'Malta', 'Male', '4612', null, null]];
+  const d = M.detect(rows, {});
+  const at = f => d.headers[d.map.indexOf(f)];
+  assert.deepStrictEqual([at('empNo'), at('department'), at('position'), at('signOn'), at('signOff')], ['StaffNo', 'Dept4', 'Job4', 'Date On', 'Date Leave']);
+  const r = M.records(rows, d.row, d.map);
+  assert.deepStrictEqual([r[0].name, r[0].signOn, r[0].signOff, r[0].position], ['Cruz, Juan Miguel', '2026-09-24', '2027-06-30', 'RMGR']);
+  assert.strictEqual(r[1].signOff, '');
+});
+
+test('headings the app did not know are not remembered as "not used" unless the manager said so', () => {
+  const hdr = ['Surname', 'Forenames', 'Date On', 'Gender'];
+  const auto = M.learn({ dateon: '' }, hdr, ['surname', 'given', null, null]);
+  assert.strictEqual(auto.dateon, undefined);
+  assert.strictEqual(auto.gender, undefined);
+  const taught = M.learn({}, hdr, ['surname', 'given', null, null], true);
+  assert.strictEqual(taught.dateon, '');
+});
+
+const REAL = require('path').join(__dirname, 'fixtures/real/master-dec16.xls');
+test('the real crew list: every sign-on and sign-off date read', { skip: !require('fs').existsSync(REAL) && 'real file not here' }, () => {
+  const X = require('xlsx');
+  const rows = X.utils.sheet_to_json(X.readFile(REAL, { cellDates: true }).Sheets['All Crew'], { header: 1, raw: true, defval: null });
+  const d = M.detect(rows, {});
+  const r = M.records(rows, d.row, d.map);
+  assert.ok(r.length > 800);
+  assert.ok(r.every(x => /^\d{4}-\d\d-\d\d$/.test(x.signOn) && /^\d{4}-\d\d-\d\d$/.test(x.signOff)));
+  assert.ok(r.every(x => x.signOn <= x.signOff));
+});

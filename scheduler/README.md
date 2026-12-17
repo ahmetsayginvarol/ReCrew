@@ -10,8 +10,9 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
 
 - **Master list import** (☰ → Import the crew master list, or Roster):
   - The header row is found by itself. Each column is matched by its heading: crew number, name or surname + given names, position, department, sign-on, sign-off, cabin, nationality.
-  - Any correction you make is remembered for the next list.
-  - "My crew" is a saved filter on department and position.
+  - Headings like the ship's crew list are known: StaffNo, Surname, Forenames, Dept4, Job4 (the position; Rank4 is left out), Date On (sign-on), Date Leave (sign-off). A number after a heading ("Dept4") is ignored when matching.
+  - Any correction you make is remembered for the next list. A column you mark "not used" stays unused; headings the app simply did not know are not remembered, so they are picked up once it learns them.
+  - "My crew" is a saved filter on department and position. Your ticks are saved as soon as you press Next, even if you then cancel, and ticks for a position nobody holds on this list are kept for the next one.
   - A re-import shows new joiners, leavers, changes and possible renames or new numbers before anything changes. Notes, days off, dinner settings and confirmed name spellings survive every re-import.
 - **Schedule import** (☰ → Import a schedule): reads an existing day with Crew Assigner's reader.
   - Names that match the master list exactly, or a spelling you confirmed before, go straight in.

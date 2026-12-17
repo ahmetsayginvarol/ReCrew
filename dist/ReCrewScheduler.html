@@ -1369,8 +1369,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     { f: 'given', label: 'Given / first names', syn: ['firstname', 'firstnames', 'givenname', 'givennames', 'forename', 'forenames', 'fname', 'firstandmiddlename', 'firstmiddlename', 'othernames', 'middlename'] },
     { f: 'position', label: 'Position / rank', syn: ['position', 'rank', 'jobtitle', 'title', 'job', 'role', 'designation', 'positiondescription', 'positionname', 'rankdescription', 'jobdescription', 'function'] },
     { f: 'department', label: 'Department', syn: ['department', 'dept', 'departmentname', 'division', 'section', 'area', 'deptname', 'departmentdescription'] },
-    { f: 'signOn', label: 'Sign-on date', syn: ['signon', 'signondate', 'signedon', 'embark', 'embarkation', 'embarkdate', 'embarkationdate', 'joindate', 'joiningdate', 'joined', 'joining', 'startdate', 'contractstart', 'onboarddate', 'onboard', 'arrival', 'arrivaldate', 'datejoined'] },
-    { f: 'signOff', label: 'Sign-off date', syn: ['signoff', 'signoffdate', 'signedoff', 'disembark', 'disembarkation', 'disembarkdate', 'disembarkationdate', 'debark', 'debarkdate', 'enddate', 'contractend', 'leavedate', 'leavingdate', 'departure', 'departuredate', 'expectedsignoff', 'plannedsignoff'] },
+    { f: 'signOn', label: 'Sign-on date', syn: ['signon', 'signondate', 'signedon', 'embark', 'embarkation', 'embarkdate', 'embarkationdate', 'joindate', 'joiningdate', 'joined', 'joining', 'startdate', 'contractstart', 'onboarddate', 'onboard', 'arrival', 'arrivaldate', 'datejoined', 'dateon', 'ondate', 'datesignon', 'datesignedon', 'datejoin', 'datejoining', 'dateembark', 'dateonboard'] },
+    { f: 'signOff', label: 'Sign-off date', syn: ['signoff', 'signoffdate', 'signedoff', 'disembark', 'disembarkation', 'disembarkdate', 'disembarkationdate', 'debark', 'debarkdate', 'enddate', 'contractend', 'leavedate', 'leavingdate', 'departure', 'departuredate', 'expectedsignoff', 'plannedsignoff', 'dateleave', 'dateleaving', 'dateoff', 'offdate', 'datesignoff', 'datesignedoff', 'datedisembark', 'datedebark', 'dateofleave'] },
     { f: 'cabin', label: 'Cabin', syn: ['cabin', 'cabinno', 'cabinnumber', 'cabinnr', 'berth', 'room'] },
     { f: 'nationality', label: 'Nationality', syn: ['nationality', 'nation', 'country', 'citizenship', 'nat'] }
   ];
@@ -1383,6 +1383,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     var k = hnorm(h);
     if (!k) return null;
     if (learned && learned[k] !== undefined) return learned[k] || null;
+    /* "Dept4", "Job4", "Rank4": a number after the name is a version of the column, not part of it */
+    k = k.replace(/\d+$/, '') || k;
     for (var i = 0; i < FIELDS.length; i++) if (FIELDS[i].syn.indexOf(k) >= 0) return FIELDS[i].f;
     if (k.length < 4) return null;
     for (i = 0; i < FIELDS.length; i++) for (var j = 0; j < FIELDS[i].syn.length; j++) {
@@ -1410,12 +1412,20 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     var have = {}; best.map.forEach(function (f) { if (f) have[f] = 1; });
     return { row: best.row, map: best.map, headers: headers, ok: !!(have.name || have.surname) };
   }
-  /* after the manager confirms a mapping: remember every heading, unmapped ones as "ignore" */
-  function learn(learned, headers, map) {
-    var out = {}; Object.keys(learned || {}).forEach(function (k) { out[k] = learned[k]; });
-    headers.forEach(function (h, c) { var k = hnorm(h); if (k) out[k] = map[c] || ''; });
+  /* after an import: remember what each heading holds. "Not used" is remembered only when the manager chose it
+     in the columns dialog (taught), so a heading the app did not know yet can still be recognised later. */
+  function learn(learned, headers, map, taught) {
+    var out = {};
+    Object.keys(learned || {}).forEach(function (k) { out[k] = learned[k]; });
+    headers.forEach(function (h, c) {
+      var k = hnorm(h); if (!k) return;
+      if (map[c]) out[k] = map[c];
+      else if (taught) out[k] = '';
+      else if (out[k] === '') out = without(out, k);
+    });
     return out;
   }
+  function without(o, key) { var r = {}; Object.keys(o).forEach(function (k) { if (k !== key) r[k] = o[k]; }); return r; }
 
   /* ---- dates: Date objects (cellDates), Excel day numbers, or text with the day first unless the column says otherwise ---- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -1639,6 +1649,13 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     /* saves from before the station chart: the breakfast duty of the MDR gets it, as in the defaults */
     var flagged = Object.keys(S.duties).some(function (k) { return S.duties[k].stations !== undefined; });
     if (!flagged) Object.keys(S.duties).forEach(function (k) { S.duties[k].stations = S.duties[k].name === 'BREAKFAST MDR'; });
+    /* saves from before v2 of the column learning kept every unknown heading as "not used", which hid
+       sign-on and sign-off columns ("Date On", "Date Leave") the app now knows */
+    if (S.master && !S.master.learnV) {
+      var kept = {}, L0 = S.master.learned || {};
+      Object.keys(L0).forEach(function (k) { if (L0[k] !== '') kept[k] = L0[k]; });
+      S.master.learned = kept; S.master.learnV = 2;
+    }
     S.version = VERSION;
     return S;
   }
@@ -2745,21 +2762,26 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
   function fmtCell(v) { return v instanceof Date ? MS.dateOf(v) : v == null ? '' : String(v).slice(0, 40); }
   function masterFilter(M0) {
     var recs = MS.records(M0.rows, M0.row, M0.map), f = S.master.filter || { departments: [], positions: [] };
+    var remembered = (f.departments || []).length + (f.positions || []).length;
     if (!recs.length) { toast('No crew rows found under the headings. Check the columns.'); masterColumns(M0); return; }
     function boxes(field, chosen) {
       var vals = MS.values(recs, field);
       if (vals.length < 2) return '<p class="muted">' + (vals.length ? esc(vals[0].value) + ' (' + vals[0].n + ')' : 'none') + '</p>';
       return '<div class="chips" style="max-height:170px;overflow:auto">' + vals.map(function (v) { return '<label class="chip" style="padding-right:8px"><input type="checkbox" data-f="' + field + '" value="' + esc(v.value) + '"' + (chosen.indexOf(v.value) >= 0 ? ' checked' : '') + '> ' + esc(v.value) + ' <span class="muted">' + v.n + '</span></label>'; }).join('') + '</div>';
     }
-    dialog('Who is my crew?', '<p class="muted" style="margin-top:0">' + recs.length + ' people on the list. Tick the departments and positions you plan. Nothing ticked means everyone. This filter is saved.</p>' +
+    dialog('Who is my crew?', '<p class="muted" style="margin-top:0">' + recs.length + ' people on the list. Tick the departments and positions you plan. Nothing ticked means everyone.' + (remembered ? ' <b>Your ticks from last time are kept.</b>' : ' Your ticks are remembered for the next list.') + '</p>' +
       '<div class="sect">Departments</div>' + boxes('department', f.departments || []) + '<div class="sect">Positions</div>' + boxes('position', f.positions || []),
       [{ id: 'cols', label: 'Check columns' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Next', cls: 'primary' }],
       function (act) {
         if (act === 'cancel') return closeDlg();
         if (act === 'cols') return masterColumns(M0);
-        var nf = { departments: [], positions: [] };
-        $$('input[data-f]').forEach(function (b) { if (b.checked) nf[b.getAttribute('data-f') === 'department' ? 'departments' : 'positions'].push(b.value); });
+        var nf = { departments: [], positions: [] }, shown = {};
+        $$('input[data-f]').forEach(function (b) { var k = b.getAttribute('data-f') === 'department' ? 'departments' : 'positions'; shown[k + '|' + b.value] = 1; if (b.checked) nf[k].push(b.value); });
+        /* ticks for values this list does not have (a position nobody holds today) stay for the next list */
+        ['departments', 'positions'].forEach(function (k) { (f[k] || []).forEach(function (v) { if (!shown[k + '|' + v] && nf[k].indexOf(v) < 0) nf[k].push(v); }); });
         M0.filter = nf;
+        /* remembered right away, even if the import is not finished */
+        S.master.filter = nf; save();
         masterReview(M0, recs.filter(function (r) { return MS.inFilter(r, nf); }));
       });
   }
@@ -2779,7 +2801,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       closeDlg();
       change(function () {
         S.crew = MS.apply(S.crew, recs, d, dec, Date.now(), function () { return M.rid('c'); });
-        S.master.learned = MS.learn(S.master.learned, M0.headers.length ? M0.headers : (M0.rows[M0.row] || []).map(String), M0.map);
+        S.master.learned = MS.learn(S.master.learned, M0.headers.length ? M0.headers : (M0.rows[M0.row] || []).map(String), M0.map, !!M0.taught);
         S.master.filter = M0.filter;
         S.master.last = { at: Date.now(), file: M0.file, count: recs.length };
       });

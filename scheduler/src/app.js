@@ -538,21 +538,26 @@
   function fmtCell(v) { return v instanceof Date ? MS.dateOf(v) : v == null ? '' : String(v).slice(0, 40); }
   function masterFilter(M0) {
     var recs = MS.records(M0.rows, M0.row, M0.map), f = S.master.filter || { departments: [], positions: [] };
+    var remembered = (f.departments || []).length + (f.positions || []).length;
     if (!recs.length) { toast('No crew rows found under the headings. Check the columns.'); masterColumns(M0); return; }
     function boxes(field, chosen) {
       var vals = MS.values(recs, field);
       if (vals.length < 2) return '<p class="muted">' + (vals.length ? esc(vals[0].value) + ' (' + vals[0].n + ')' : 'none') + '</p>';
       return '<div class="chips" style="max-height:170px;overflow:auto">' + vals.map(function (v) { return '<label class="chip" style="padding-right:8px"><input type="checkbox" data-f="' + field + '" value="' + esc(v.value) + '"' + (chosen.indexOf(v.value) >= 0 ? ' checked' : '') + '> ' + esc(v.value) + ' <span class="muted">' + v.n + '</span></label>'; }).join('') + '</div>';
     }
-    dialog('Who is my crew?', '<p class="muted" style="margin-top:0">' + recs.length + ' people on the list. Tick the departments and positions you plan. Nothing ticked means everyone. This filter is saved.</p>' +
+    dialog('Who is my crew?', '<p class="muted" style="margin-top:0">' + recs.length + ' people on the list. Tick the departments and positions you plan. Nothing ticked means everyone.' + (remembered ? ' <b>Your ticks from last time are kept.</b>' : ' Your ticks are remembered for the next list.') + '</p>' +
       '<div class="sect">Departments</div>' + boxes('department', f.departments || []) + '<div class="sect">Positions</div>' + boxes('position', f.positions || []),
       [{ id: 'cols', label: 'Check columns' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Next', cls: 'primary' }],
       function (act) {
         if (act === 'cancel') return closeDlg();
         if (act === 'cols') return masterColumns(M0);
-        var nf = { departments: [], positions: [] };
-        $$('input[data-f]').forEach(function (b) { if (b.checked) nf[b.getAttribute('data-f') === 'department' ? 'departments' : 'positions'].push(b.value); });
+        var nf = { departments: [], positions: [] }, shown = {};
+        $$('input[data-f]').forEach(function (b) { var k = b.getAttribute('data-f') === 'department' ? 'departments' : 'positions'; shown[k + '|' + b.value] = 1; if (b.checked) nf[k].push(b.value); });
+        /* ticks for values this list does not have (a position nobody holds today) stay for the next list */
+        ['departments', 'positions'].forEach(function (k) { (f[k] || []).forEach(function (v) { if (!shown[k + '|' + v] && nf[k].indexOf(v) < 0) nf[k].push(v); }); });
         M0.filter = nf;
+        /* remembered right away, even if the import is not finished */
+        S.master.filter = nf; save();
         masterReview(M0, recs.filter(function (r) { return MS.inFilter(r, nf); }));
       });
   }
@@ -572,7 +577,7 @@
       closeDlg();
       change(function () {
         S.crew = MS.apply(S.crew, recs, d, dec, Date.now(), function () { return M.rid('c'); });
-        S.master.learned = MS.learn(S.master.learned, M0.headers.length ? M0.headers : (M0.rows[M0.row] || []).map(String), M0.map);
+        S.master.learned = MS.learn(S.master.learned, M0.headers.length ? M0.headers : (M0.rows[M0.row] || []).map(String), M0.map, !!M0.taught);
         S.master.filter = M0.filter;
         S.master.last = { at: Date.now(), file: M0.file, count: recs.length };
       });

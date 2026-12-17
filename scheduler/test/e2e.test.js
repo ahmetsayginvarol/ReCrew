@@ -222,4 +222,23 @@ test('a new day from the template and yesterday\'s team; data survives a reload'
   assert.strictEqual(S.days['2026-12-07'].assigns.length, d7.assigns.length);
 });
 
+test('master list filter: ticks are kept even when the import is cancelled', async () => {
+  await page.click('[data-tab="roster"]');
+  await page.evaluate(() => { document.querySelector('#fileMaster').value = ''; });
+  await page.setInputFiles('#fileMaster', path.join(FIX, 'demo-master-list-2.xlsx'));
+  await page.waitForSelector('#dlg[open] >> text=Who is my crew?');
+  await page.locator('#dlg input[data-f="position"][value="Waiter"]').check();
+  await dlgButton('Next');
+  await page.waitForSelector('#dlg[open] >> text=Review the master list');
+  await dlgButton('Cancel');
+  assert.deepStrictEqual((await state()).master.filter.positions, ['Waiter']);
+  await page.evaluate(() => { document.querySelector('#fileMaster').value = ''; });
+  await page.setInputFiles('#fileMaster', path.join(FIX, 'demo-master-list-2.xlsx'));
+  await page.waitForSelector('#dlg[open] >> text=Who is my crew?');
+  assert.ok(await page.locator('#dlg input[data-f="position"][value="Waiter"]').isChecked());
+  assert.ok(await page.locator('#dlg input[data-f="department"][value="Restaurant"]').isChecked());
+  assert.ok(await page.locator('#dlg >> text=Your ticks from last time are kept').count());
+  await dlgButton('Cancel');
+});
+
 test('no script errors', () => { assert.deepStrictEqual(errors, []); });

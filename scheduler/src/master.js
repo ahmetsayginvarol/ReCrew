@@ -16,8 +16,8 @@
     { f: 'given', label: 'Given / first names', syn: ['firstname', 'firstnames', 'givenname', 'givennames', 'forename', 'forenames', 'fname', 'firstandmiddlename', 'firstmiddlename', 'othernames', 'middlename'] },
     { f: 'position', label: 'Position / rank', syn: ['position', 'rank', 'jobtitle', 'title', 'job', 'role', 'designation', 'positiondescription', 'positionname', 'rankdescription', 'jobdescription', 'function'] },
     { f: 'department', label: 'Department', syn: ['department', 'dept', 'departmentname', 'division', 'section', 'area', 'deptname', 'departmentdescription'] },
-    { f: 'signOn', label: 'Sign-on date', syn: ['signon', 'signondate', 'signedon', 'embark', 'embarkation', 'embarkdate', 'embarkationdate', 'joindate', 'joiningdate', 'joined', 'joining', 'startdate', 'contractstart', 'onboarddate', 'onboard', 'arrival', 'arrivaldate', 'datejoined'] },
-    { f: 'signOff', label: 'Sign-off date', syn: ['signoff', 'signoffdate', 'signedoff', 'disembark', 'disembarkation', 'disembarkdate', 'disembarkationdate', 'debark', 'debarkdate', 'enddate', 'contractend', 'leavedate', 'leavingdate', 'departure', 'departuredate', 'expectedsignoff', 'plannedsignoff'] },
+    { f: 'signOn', label: 'Sign-on date', syn: ['signon', 'signondate', 'signedon', 'embark', 'embarkation', 'embarkdate', 'embarkationdate', 'joindate', 'joiningdate', 'joined', 'joining', 'startdate', 'contractstart', 'onboarddate', 'onboard', 'arrival', 'arrivaldate', 'datejoined', 'dateon', 'ondate', 'datesignon', 'datesignedon', 'datejoin', 'datejoining', 'dateembark', 'dateonboard'] },
+    { f: 'signOff', label: 'Sign-off date', syn: ['signoff', 'signoffdate', 'signedoff', 'disembark', 'disembarkation', 'disembarkdate', 'disembarkationdate', 'debark', 'debarkdate', 'enddate', 'contractend', 'leavedate', 'leavingdate', 'departure', 'departuredate', 'expectedsignoff', 'plannedsignoff', 'dateleave', 'dateleaving', 'dateoff', 'offdate', 'datesignoff', 'datesignedoff', 'datedisembark', 'datedebark', 'dateofleave'] },
     { f: 'cabin', label: 'Cabin', syn: ['cabin', 'cabinno', 'cabinnumber', 'cabinnr', 'berth', 'room'] },
     { f: 'nationality', label: 'Nationality', syn: ['nationality', 'nation', 'country', 'citizenship', 'nat'] }
   ];
@@ -30,6 +30,8 @@
     var k = hnorm(h);
     if (!k) return null;
     if (learned && learned[k] !== undefined) return learned[k] || null;
+    /* "Dept4", "Job4", "Rank4": a number after the name is a version of the column, not part of it */
+    k = k.replace(/\d+$/, '') || k;
     for (var i = 0; i < FIELDS.length; i++) if (FIELDS[i].syn.indexOf(k) >= 0) return FIELDS[i].f;
     if (k.length < 4) return null;
     for (i = 0; i < FIELDS.length; i++) for (var j = 0; j < FIELDS[i].syn.length; j++) {
@@ -57,12 +59,20 @@
     var have = {}; best.map.forEach(function (f) { if (f) have[f] = 1; });
     return { row: best.row, map: best.map, headers: headers, ok: !!(have.name || have.surname) };
   }
-  /* after the manager confirms a mapping: remember every heading, unmapped ones as "ignore" */
-  function learn(learned, headers, map) {
-    var out = {}; Object.keys(learned || {}).forEach(function (k) { out[k] = learned[k]; });
-    headers.forEach(function (h, c) { var k = hnorm(h); if (k) out[k] = map[c] || ''; });
+  /* after an import: remember what each heading holds. "Not used" is remembered only when the manager chose it
+     in the columns dialog (taught), so a heading the app did not know yet can still be recognised later. */
+  function learn(learned, headers, map, taught) {
+    var out = {};
+    Object.keys(learned || {}).forEach(function (k) { out[k] = learned[k]; });
+    headers.forEach(function (h, c) {
+      var k = hnorm(h); if (!k) return;
+      if (map[c]) out[k] = map[c];
+      else if (taught) out[k] = '';
+      else if (out[k] === '') out = without(out, k);
+    });
     return out;
   }
+  function without(o, key) { var r = {}; Object.keys(o).forEach(function (k) { if (k !== key) r[k] = o[k]; }); return r; }
 
   /* ---- dates: Date objects (cellDates), Excel day numbers, or text with the day first unless the column says otherwise ---- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }

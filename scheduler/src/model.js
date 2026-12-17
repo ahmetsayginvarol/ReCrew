@@ -75,6 +75,13 @@
     /* saves from before the station chart: the breakfast duty of the MDR gets it, as in the defaults */
     var flagged = Object.keys(S.duties).some(function (k) { return S.duties[k].stations !== undefined; });
     if (!flagged) Object.keys(S.duties).forEach(function (k) { S.duties[k].stations = S.duties[k].name === 'BREAKFAST MDR'; });
+    /* saves from before v2 of the column learning kept every unknown heading as "not used", which hid
+       sign-on and sign-off columns ("Date On", "Date Leave") the app now knows */
+    if (S.master && !S.master.learnV) {
+      var kept = {}, L0 = S.master.learned || {};
+      Object.keys(L0).forEach(function (k) { if (L0[k] !== '') kept[k] = L0[k]; });
+      S.master.learned = kept; S.master.learnV = 2;
+    }
     S.version = VERSION;
     return S;
   }
