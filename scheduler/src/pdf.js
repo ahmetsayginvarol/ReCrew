@@ -200,10 +200,17 @@
     var colorOf = opts.colorOf || function (id) { var l = M.dutyList(S); for (var i = 0; i < l.length; i++) if (l[i].id === id) return PALETTE[i % PALETTE.length]; return PALETTE[0]; };
     var day = S.days[iso], out = [];
     L.sheets(S, iso).forEach(function (sheet) {
-      var blocks = blocksOf(sheet, colorOf), pick = choose(blocks, meas), f = pick.flow;
+      /* one station chart a page: the first with the other cards, each further one (lunch) on its own */
+      var all = blocksOf(sheet, colorOf), charts = all.filter(function (b) { return b.chart; });
+      var parts = charts.length > 1 ? charts.map(function (c, i) { return i ? [c] : [c].concat(all.filter(function (b) { return !b.chart; })); }) : [all];
       var pages = [];
-      for (var p = 0; p < f.pages; p++) pages.push({ sheet: sheet.sheet, ops: [], size: pick.size });
-      f.pieces.forEach(function (pc) { drawPiece(pages[pc.page].ops, blocks[pc.block], pc, meas); });
+      parts.forEach(function (blocks) {
+        var pick = choose(blocks, meas), f = pick.flow, at = pages.length;
+        /* a chart alone on its page sits in the middle */
+        if (blocks.length === 1 && blocks[0].chart && f.pieces.length === 1) f.pieces[0].x = (PAGE.w - f.pieces[0].w) / 2;
+        for (var p = 0; p < f.pages; p++) pages.push({ sheet: sheet.sheet, ops: [], size: pick.size });
+        f.pieces.forEach(function (pc) { drawPiece(pages[at + pc.page].ops, blocks[pc.block], pc, meas); });
+      });
       pages.forEach(function (pg, i) { pg.ops = pageFrame(sheet, iso, day, i, pages.length, meas, opts.printedAt).concat(pg.ops); });
       out = out.concat(pages);
     });

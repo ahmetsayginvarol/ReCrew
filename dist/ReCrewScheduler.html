@@ -207,6 +207,8 @@ table.stc tr.free td.lb{color:var(--muted);font-weight:400;font-size:11.5px}
   #tab-board{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
   #side{max-height:28vh;border-right:0;border-bottom:1px solid var(--line)}
 }
+
+.viewbar .spacer,.sthead .spacer{flex:1}
 </style>
 </head>
 <body>
@@ -1962,7 +1964,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var out = {};
     list.forEach(function (d, i) {
       var id = 'd' + (i + 1);
-      out[id] = { id: id, name: d[0], sheet: d[1], ranges: { sea: R(d[2]), port: R(d[3]) }, target: { sea: 0, port: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' };
+      out[id] = { id: id, name: d[0], sheet: d[1], ranges: { sea: R(d[2]), port: R(d[3]) }, target: { sea: 0, port: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' || d[0] === 'LUNCH MDR' };
     });
     return out;
   }
@@ -1998,6 +2000,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     /* saves from before the station chart: the breakfast duty of the MDR gets it, as in the defaults */
     var flagged = Object.keys(S.duties).some(function (k) { return S.duties[k].stations !== undefined; });
     if (!flagged) Object.keys(S.duties).forEach(function (k) { S.duties[k].stations = S.duties[k].name === 'BREAKFAST MDR'; });
+    /* lunch in the MDR gets the station chart too (Dec 2026), once */
+    if (!S.lunchStations) { Object.keys(S.duties).forEach(function (k) { if (S.duties[k].name === 'LUNCH MDR') S.duties[k].stations = true; }); S.lunchStations = 1; }
     /* saves from before v2 of the column learning kept every unknown heading as "not used", which hid
        sign-on and sign-off columns ("Date On", "Date Leave") the app now knows */
     if (S.master && !S.master.learnV) {
@@ -2094,6 +2098,72 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       var st = day.stations[did];
       Object.keys(st).forEach(function (sid) { st[sid].crew = st[sid].crew.map(function (c) { return c && on[c] ? c : null; }); });
     });
+  }
+
+  /* copy one duty's chart to another (breakfast to lunch): closed stations and places. People of the source
+     who are not on the target duty are left out, or with addMissing join it first (if they can). */
+  function copyStations(S, iso, fromId, toId, addMissing) {
+    var day = S.days[iso], out = { placed: 0, added: [], left: [] };
+    var src = chart(S, iso, fromId), on = {};
+    day.assigns.forEach(function (a) { if (a.duty === toId) on[a.crew] = a; });
+    var tr = dutyRanges(S, toId, day.kind);
+    day.stations = day.stations || {};
+    day.stations[toId] = {};
+    var seen = {};
+    src.rows.forEach(function (r) {
+      if (r.closed) { setClosed(S, iso, toId, r.station.id, true); return; }
+      r.crew.forEach(function (cid, i) {
+        if (!cid) return;
+        if (!on[cid]) {
+          var ok = addMissing && available(S, S.crew[cid], iso).ok && tr.length;
+          if (!ok) { if (!seen[cid]) out.left.push(cid); seen[cid] = 1; return; }
+          on[cid] = addAssign(S, iso, cid, toId); out.added.push(cid);
+          on[cid].lead = false;
+        }
+        place(S, iso, toId, r.station.id, i, cid, false); out.placed++;
+      });
+    });
+    /* the leads of breakfast lead lunch too when they are on it */
+    src.leads.forEach(function (cid) {
+      if (on[cid]) on[cid].lead = true;
+      else if (addMissing && available(S, S.crew[cid], iso).ok && tr.length) { var a = addAssign(S, iso, cid, toId); a.lead = true; on[cid] = a; out.added.push(cid); }
+      else if (!seen[cid]) { out.left.push(cid); seen[cid] = 1; }
+    });
+    return out;
+  }
+  /* who of a duty's chart is not on another duty: what copyStations would leave out */
+  function notOn(S, iso, fromId, toId) {
+    var day = S.days[iso], c = chart(S, iso, fromId), on = {};
+    day.assigns.forEach(function (a) { if (a.duty === toId) on[a.crew] = 1; });
+    var seen = {}, out = [];
+    c.rows.forEach(function (r) { r.crew.forEach(function (cid) { if (cid && !on[cid] && !seen[cid]) { seen[cid] = 1; out.push(cid); } }); });
+    c.leads.forEach(function (cid) { if (!on[cid] && !seen[cid]) { seen[cid] = 1; out.push(cid); } });
+    return out;
+  }
+
+  /* switch the teams of two duties on a day: everyone on A goes to B and everyone on B to A, with the new
+     duty's hours (personal hours are not kept), their lead mark and note. Someone on both stays on both.
+     When both duties have a station chart, the charts go with their teams. */
+  function switchTeams(S, iso, aId, bId) {
+    var day = S.days[iso], ra = dutyRanges(S, aId, day.kind), rb = dutyRanges(S, bId, day.kind);
+    var inA = {}, inB = {}, out = { toB: 0, toA: 0, hours: [] };
+    day.assigns.forEach(function (x) { if (x.duty === aId) inA[x.crew] = 1; if (x.duty === bId) inB[x.crew] = 1; });
+    day.assigns.forEach(function (x) {
+      if (x.duty !== aId && x.duty !== bId) return;
+      if (inA[x.crew] && inB[x.crew]) return;
+      var fromR = x.duty === aId ? ra : rb, toR = x.duty === aId ? rb : ra;
+      if (toR.length && !sameRanges(x.ranges, fromR)) out.hours.push(x.crew);
+      if (x.duty === aId) { x.duty = bId; out.toB++; } else { x.duty = aId; out.toA++; }
+      if (toR.length) x.ranges = toR.map(function (r) { return r.slice(); });
+    });
+    var st = day.stations || {}, da = S.duties[aId], db = S.duties[bId];
+    if (da && db && da.stations && db.stations) {
+      var t = st[aId]; st[aId] = st[bId]; st[bId] = t;
+      if (!st[aId]) delete st[aId]; if (!st[bId]) delete st[bId];
+      day.stations = st;
+    }
+    tidyStations(S, iso);
+    return out;
   }
 
   function when(abs) { var dn = Math.floor(abs / 1440); return T.dateText(T.isoOf(dn)) + ' ' + T.fmt(abs - dn * 1440); }
@@ -2249,7 +2319,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     opts = opts || {};
     var iso = opts.iso || isoOfDate(res.meta && res.meta.date) || T.today();
     var kind = opts.kind || kindOf(res.meta) || 'sea';
-    var charts = res.charts || {}, stationDuty = dutyList(S).filter(function (d) { return d.stations && d.sheet === 'MDR'; })[0];
+    var charts = res.charts || {}, sdList = dutyList(S).filter(function (d) { return d.stations && d.sheet === 'MDR'; }), stationDuty = sdList[0];
     var people = crewList(S, true).map(function (p) { return { id: p.id, name: p.name, aliases: p.aliases }; });
     var dutyByKey = {}; dutyList(S).forEach(function (d) { dutyByKey[d.sheet + '|' + N.key(d.name)] = d.id; });
     var groups = [], newDuties = [], names = {};
@@ -2266,7 +2336,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         if (m) { start = (+m[1] % 12 + (/pm/i.test(m[3] || '') ? 12 : +m[1] === 12 ? 12 : 0)) * 60 + +m[2]; }
       }
       /* the station chart goes to the duty that has one, unless the file names a duty of ours */
-      if (rows && !dutyId && stationDuty) dutyId = stationDuty.id;
+      if (rows && !dutyId && stationDuty) {
+        var meal = (text.match(/breakfast|brunch|lunch/i) || [''])[0].toUpperCase();
+        var byMeal = meal && sdList.filter(function (d) { return d.name.toUpperCase().indexOf(meal) >= 0; })[0];
+        dutyId = (byMeal || stationDuty).id;
+      }
       if (!dutyId) {
         var nd = newDuties.filter(function (x) { return x.key === k; })[0];
         if (!nd) {
@@ -2316,7 +2390,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (p && N.key(p.name) !== k && (p.aliases || []).indexOf(k) < 0) p.aliases = (p.aliases || []).concat([k]);
     });
     S.days[plan.iso] = { iso: plan.iso, kind: plan.kind, port: plan.port, assigns: [], dinner: {}, overrides: [] };
-    var seen = {};
+    var seen = {}, charted = false;
     plan.groups.forEach(function (g) {
       g.entries.forEach(function (e) {
         var cid = idOf[e.name]; if (!cid) return;
@@ -2324,7 +2398,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         var a = addAssign(S, plan.iso, cid, g.dutyId, e.ranges.length ? e.ranges : null);
         a.lead = e.lead; a.note = e.note;
       });
-      if (g.chart) importChart(S, plan.iso, g.dutyId, g.chart, idOf, !!(decide || {}).__useChart);
+      /* the file's station list comes from its first chart only */
+      if (g.chart) { importChart(S, plan.iso, g.dutyId, g.chart, idOf, !!(decide || {}).__useChart && !charted); charted = true; }
     });
     return S.days[plan.iso];
   }
@@ -2359,7 +2434,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   var api = { VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
-    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, readCharts: readCharts, isChart: isChart };
+    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.model = api; }
 })(typeof window !== 'undefined' ? window : this);
@@ -2737,10 +2812,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var colorOf = opts.colorOf || function (id) { var l = M.dutyList(S); for (var i = 0; i < l.length; i++) if (l[i].id === id) return PALETTE[i % PALETTE.length]; return PALETTE[0]; };
     var day = S.days[iso], out = [];
     L.sheets(S, iso).forEach(function (sheet) {
-      var blocks = blocksOf(sheet, colorOf), pick = choose(blocks, meas), f = pick.flow;
+      /* one station chart a page: the first with the other cards, each further one (lunch) on its own */
+      var all = blocksOf(sheet, colorOf), charts = all.filter(function (b) { return b.chart; });
+      var parts = charts.length > 1 ? charts.map(function (c, i) { return i ? [c] : [c].concat(all.filter(function (b) { return !b.chart; })); }) : [all];
       var pages = [];
-      for (var p = 0; p < f.pages; p++) pages.push({ sheet: sheet.sheet, ops: [], size: pick.size });
-      f.pieces.forEach(function (pc) { drawPiece(pages[pc.page].ops, blocks[pc.block], pc, meas); });
+      parts.forEach(function (blocks) {
+        var pick = choose(blocks, meas), f = pick.flow, at = pages.length;
+        /* a chart alone on its page sits in the middle */
+        if (blocks.length === 1 && blocks[0].chart && f.pieces.length === 1) f.pieces[0].x = (PAGE.w - f.pieces[0].w) / 2;
+        for (var p = 0; p < f.pages; p++) pages.push({ sheet: sheet.sheet, ops: [], size: pick.size });
+        f.pieces.forEach(function (pc) { drawPiece(pages[at + pc.page].ops, blocks[pc.block], pc, meas); });
+      });
       pages.forEach(function (pg, i) { pg.ops = pageFrame(sheet, iso, day, i, pages.length, meas, opts.printedAt).concat(pg.ops); });
       out = out.concat(pages);
     });
@@ -3037,9 +3119,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     /* Timeline, or the station chart of a duty that has one */
     var sd = M.stationDuties(S, ui.iso);
     if (ui.view !== 'timeline' && !sd.some(function (x) { return x.id === ui.view; })) ui.view = 'timeline';
-    $('#viewBar').hidden = !sd.length;
-    $('#viewBar').innerHTML = '<div class="seg"><button type="button" data-act="view" data-v="timeline" class="' + (ui.view === 'timeline' ? 'on' : '') + '">Timeline</button>' +
-      sd.map(function (x) { var c = M.chart(S, ui.iso, x.id); return '<button type="button" data-act="view" data-v="' + x.id + '" class="' + (ui.view === x.id ? 'on' : '') + '">Stations · ' + esc(x.name) + (c.free.length ? ' <span class="tag warn">' + c.free.length + ' to place</span>' : '') + '</button>'; }).join('') + '</div>';
+    $('#viewBar').hidden = false;
+    $('#viewBar').innerHTML = (sd.length ? '<div class="seg"><button type="button" data-act="view" data-v="timeline" class="' + (ui.view === 'timeline' ? 'on' : '') + '">Timeline</button>' +
+      sd.map(function (x) { var c = M.chart(S, ui.iso, x.id); return '<button type="button" data-act="view" data-v="' + x.id + '" class="' + (ui.view === x.id ? 'on' : '') + '">Stations · ' + esc(x.name) + (c.free.length ? ' <span class="tag warn">' + c.free.length + ' to place</span>' : '') + '</button>'; }).join('') + '</div>' : '') +
+      '<span class="spacer"></span><button type="button" class="sbtn" data-act="switchteam" title="Everyone on one shift goes to the other, and the other way round">⇄ Switch team</button>';
     var st = ui.view !== 'timeline';
     $('#dutyBar').hidden = st; $('#gantt').hidden = st; $('#stations').hidden = !st;
     if (st) renderStations(ui.view); else { renderDutyBar(); renderGantt(); }
@@ -3071,14 +3154,78 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       return '<tr class="' + (r.closed ? 'closed' : '') + '"><td class="lb"' + tint + '>' + esc(r.station.label) + '</td><td class="tb"' + tint + '>' + esc(r.station.tables) + '</td>' + slots +
         '<td class="cl"><label title="Closed today"><input type="checkbox" data-closed="' + sid + '"' + (r.closed ? ' checked' : '') + '> closed</label></td></tr>';
     }).join('');
+    var others = M.stationDuties(S, ui.iso).filter(function (o) { return o.id !== dutyId && M.chart(S, ui.iso, o.id).rows.some(function (r) { return r.closed || r.crew[0] || r.crew[1]; }); });
     $('#stations').innerHTML = '<div class="sthead"><h2>' + esc(x.name + ' ' + hours) + '</h2><span class="muted">' + nonLeads.length + ' crew · ' +
-      c.rows.filter(function (r) { return r.closed; }).length + ' closed · Stations and tables are set in Templates</span></div>' +
+      c.rows.filter(function (r) { return r.closed; }).length + ' closed · Stations and tables are set in Templates</span>' +
+      (others.length ? '<span class="spacer"></span>' + others.map(function (o) { return '<button type="button" class="sbtn" data-act="copyst" data-from="' + o.id + '">⧉ Copy stations from ' + esc(o.name) + '</button>'; }).join('') : '') + '</div>' +
       '<div class="free"><b>' + (c.free.length ? c.free.length + ' without a station' : '✓ Everyone has a station') + '</b>' +
       '<span class="muted" style="font-size:12px"> — drag a name onto a place, tap a name then a place, or pick from the lists. Names dropped from the left join ' + esc(x.name) + '.</span>' +
       (c.free.length ? '<div class="schips">' + c.free.map(function (k) { return '<span class="schip' + (ui.sel === k ? ' sel' : '') + '" draggable="true" data-schip="' + k + '">' + esc(name(k)) + '</span>'; }).join('') + '</div>' : '') + '</div>' +
       '<table class="stc"><thead><tr><th>ST #</th><th>Tables</th><th colspan="2">' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted" style="font-weight:400">Leads show here (tick “Leads this group” on the Timeline)</span>') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
     $('#dayArea').classList.toggle('target-hint', !!ui.sel);
   }
+  /* copy another duty's chart here (breakfast to lunch) */
+  function copyStationsFrom(fromId) {
+    var toId = ui.view, d = day(), from = S.duties[fromId], to = S.duties[toId];
+    if (!from || !to) return;
+    var cur = M.chart(S, ui.iso, toId), has = cur.rows.some(function (r) { return r.crew[0] || r.crew[1] || r.closed; });
+    var missing = M.notOn(S, ui.iso, fromId, toId);
+    var canAdd = (to.ranges[d.kind] || []).length;
+    function go(add) {
+      var res;
+      closeDlg();
+      change(function () { res = M.copyStations(S, ui.iso, fromId, toId, add); });
+      toast('Copied from ' + from.name + ': ' + res.placed + ' place' + (res.placed === 1 ? '' : 's') + (res.added.length ? ', ' + res.added.length + ' joined ' + to.name : '') +
+        (res.left.length ? '. Left out (not on ' + to.name + '): ' + res.left.map(name).join('; ') : '') + '. Undo puts it back.', res.left.length ? 9000 : 4500);
+    }
+    if (!missing.length && !has) return go(false);
+    var body = (has ? '<p>This replaces the stations already set on <b>' + esc(to.name) + '</b>.</p>' : '') +
+      (missing.length ? '<p><b>' + missing.length + '</b> of the ' + esc(from.name) + ' team ' + (missing.length === 1 ? 'is' : 'are') + ' not on ' + esc(to.name) + ' yet:</p><div class="list" style="max-height:180px;overflow:auto">' +
+        missing.map(function (k) { return '<div>' + esc(name(k)) + '</div>'; }).join('') + '</div>' +
+        (canAdd ? '' : '<p class="muted">' + esc(to.name) + ' has no times for a ' + d.kind + ' day, so they can only be left out.</p>') : '');
+    var btns = [{ id: 'cancel', label: 'Cancel' }];
+    if (missing.length) { btns.push({ id: 'only', label: 'Copy, leave them out' }); if (canAdd) btns.push({ id: 'add', label: 'Copy and add them to ' + to.name, cls: 'primary' }); }
+    else btns.push({ id: 'only', label: 'Copy', cls: 'primary' });
+    dialog('Copy stations from ' + from.name, body, btns, function (act) { if (act === 'cancel') return closeDlg(); go(act === 'add'); });
+  }
+
+  /* switch the teams of two shifts */
+  function openSwitch() {
+    var d = day(), ds = runningDuties();
+    var cnt = function (id) { return d.assigns.filter(function (a) { return a.duty === id; }).length; };
+    var withCrew = ds.filter(function (x) { return cnt(x.id); });
+    if (ds.length < 2 || !withCrew.length) { toast('Switching needs two shifts on this day with people on at least one.'); return; }
+    var a0 = withCrew[0].id, b0 = (ds.filter(function (x) { return x.id !== a0 && x.sheet === S.duties[a0].sheet; })[0] || ds.filter(function (x) { return x.id !== a0; })[0]).id;
+    function sel(id, cur) { return '<select id="' + id + '" style="width:100%;max-width:none">' + ds.map(function (x) { return '<option value="' + x.id + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(T.rangesText(x.ranges[d.kind]) || 'no times') + ' · ' + cnt(x.id) + ' on it</option>'; }).join('') + '</select>'; }
+    dialog('Switch team', '<p class="muted" style="margin-top:0">Everyone on the first shift goes to the second, and everyone on the second to the first. They take the new shift\'s hours; leads stay leads.</p>' +
+      '<div class="form" style="grid-template-columns:auto minmax(0,1fr)"><label for="swA">Shift</label>' + sel('swA', a0) + '<label for="swB">with</label>' + sel('swB', b0) + '</div><div id="swPrev" class="list" style="margin-top:10px"></div>',
+      [{ id: 'cancel', label: 'Cancel' }, { id: 'go', label: '⇄ Switch', cls: 'primary' }],
+      function (act) {
+        if (act === 'cancel') return closeDlg();
+        var a = $('#swA').value, b = $('#swB').value;
+        if (a === b) { toast('Pick two different shifts.'); return; }
+        if (!cnt(a) && !cnt(b)) { toast('Nobody is on either shift.'); return; }
+        var res; closeDlg();
+        change(function () { res = M.switchTeams(S, ui.iso, a, b); });
+        toast('Switched: ' + res.toB + ' → ' + S.duties[b].name + ', ' + res.toA + ' → ' + S.duties[a].name + '.' +
+          (res.hours.length ? ' Personal hours reset for ' + res.hours.map(name).join('; ') + '.' : '') + ' Undo puts it back.', res.hours.length ? 8000 : 4500);
+      });
+    function prev() {
+      var a = $('#swA').value, b = $('#swB').value, el = $('#swPrev');
+      if (a === b) { el.innerHTML = '<div class="muted">Pick two different shifts.</div>'; return; }
+      var both = {}, inA = {}; d.assigns.forEach(function (x) { if (x.duty === a) inA[x.crew] = 1; });
+      d.assigns.forEach(function (x) { if (x.duty === b && inA[x.crew]) both[x.crew] = 1; });
+      var line = function (from, to) {
+        var ps = d.assigns.filter(function (x) { return x.duty === from && !both[x.crew]; });
+        var miss = !(S.duties[to].ranges[d.kind] || []).length;
+        return '<div><b>' + ps.length + '</b> from ' + esc(S.duties[from].name) + ' → ' + esc(S.duties[to].name) + ' ' + esc(T.rangesText(S.duties[to].ranges[d.kind])) +
+          (miss && ps.length ? ' <span class="tag warn">no ' + d.kind + ' day times: they keep their hours</span>' : '') + '</div>';
+      };
+      el.innerHTML = line(a, b) + line(b, a) + (Object.keys(both).length ? '<div class="muted">' + Object.keys(both).length + ' on both stay as they are.</div>' : '');
+    }
+    $('#swA').onchange = prev; $('#swB').onchange = prev; prev();
+  }
+
   /* place a person on a slot; someone not on the duty joins it first */
   function placeAt(slotKey, cid, second) {
     var p = slotKey.split(':'), dutyId = ui.view, d = day(), x = S.duties[dutyId];
@@ -3673,6 +3820,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (ui.view !== 'timeline') { ui.view = 'timeline'; renderBoard(); }
       showMe(p); return;
     }
+    if (act === 'switchteam') return openSwitch();
+    if (act === 'copyst') return copyStationsFrom(t.getAttribute('data-from'));
     if (act === 'view') { ui.view = t.getAttribute('data-v'); ui.sel = null; renderBoard(); return; }
     if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
     if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = { id: id, name: 'NEW DUTY', sheet: 'MDR', ranges: { sea: [], port: [] }, target: { sea: 0, port: 0 }, order: M.dutyList(S).length, half: 0 }; }); return; }

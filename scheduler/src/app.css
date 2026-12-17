@@ -199,3 +199,5 @@ table.stc tr.free td.lb{color:var(--muted);font-weight:400;font-size:11.5px}
   #tab-board{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
   #side{max-height:28vh;border-right:0;border-bottom:1px solid var(--line)}
 }
+
+.viewbar .spacer,.sthead .spacer{flex:1}

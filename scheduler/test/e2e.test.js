@@ -223,6 +223,58 @@ test('a new day from the template and yesterday\'s team; data survives a reload'
   assert.strictEqual(S.days['2026-12-07'].assigns.length, d7.assigns.length);
 });
 
+test('lunch stations: copy from breakfast, adding the breakfast team to lunch', async () => {
+  await page.fill('#dayPick', '2026-12-07'); await page.dispatchEvent('#dayPick', 'change');
+  let S = await state();
+  const d7 = S.days['2026-12-07'];
+  const bd = Object.values(S.duties).find(d => d.stations && d.name === 'BREAKFAST MDR').id;
+  const ld = Object.values(S.duties).find(d => d.stations && d.name === 'LUNCH MDR').id;
+  await page.click('[data-act="view"][data-v="' + ld + '"]');
+  await page.waitForSelector('#stations:not([hidden]) table.stc');
+  await page.click('[data-act="copyst"][data-from="' + bd + '"]');
+  await page.waitForSelector('#dlg[open]');
+  await dlgButton('Copy and add them');
+  S = await state();
+  const day7 = S.days['2026-12-07'];
+  const sig = d => S.stations.map(x => { const c = (day7.stations[d] || {})[x.id]; return c ? (c.closed ? 'X' : c.crew.join(',')) : ''; }).join('|');
+  const bdOn = new Set(day7.assigns.filter(a => a.duty === bd).map(a => a.crew));
+  const ldOn = new Set(day7.assigns.filter(a => a.duty === ld).map(a => a.crew));
+  for (const c of bdOn) if (Object.values(day7.stations[bd]).some(x => x.crew.includes(c))) assert.ok(ldOn.has(c), 'placed at breakfast, on lunch');
+  assert.strictEqual(sig(ld), sig(bd));
+  assert.ok(d7.assigns.length < day7.assigns.length);
+  await page.screenshot({ path: path.join(SHOTS, 'lunch-stations.png') });
+  /* undo takes the copy back */
+  await page.click('[data-act="undo"]');
+  S = await state();
+  assert.strictEqual(S.days['2026-12-07'].assigns.length, d7.assigns.length);
+  await page.click('[data-act="view"][data-v="timeline"]');
+});
+
+test('switch team: two shifts swap their people', async () => {
+  let S = await state();
+  const d = S.days['2026-12-07'], byName = n => Object.values(S.duties).find(x => x.name === n).id;
+  const a = byName('BREAKFAST MDR OPENING'), b = byName('BREAKFAST MDR');
+  const on = (X, id) => X.days['2026-12-07'].assigns.filter(x => x.duty === id).map(x => x.crew).sort();
+  const both = on(S, a).filter(c => on(S, b).includes(c));
+  const A0 = on(S, a), B0 = on(S, b);
+  await page.click('[data-act="switchteam"]');
+  await page.waitForSelector('#dlg[open] #swA');
+  await page.selectOption('#swA', a); await page.selectOption('#swB', b);
+  const prev = await page.locator('#swPrev').innerText();
+  assert.ok(new RegExp((A0.length - both.length) + '\\s+from BREAKFAST MDR OPENING').test(prev), prev);
+  await page.screenshot({ path: path.join(SHOTS, 'switch-team.png') });
+  await dlgButton('Switch');
+  S = await state();
+  assert.deepStrictEqual(on(S, a), [...new Set(B0)].sort());
+  assert.deepStrictEqual(on(S, b), [...new Set(A0)].sort());
+  /* the people moved to the opening shift have its hours (personal hours are reset) */
+  const moved = S.days['2026-12-07'].assigns.filter(x => x.duty === a && !both.includes(x.crew));
+  assert.ok(moved.length && moved.every(x => JSON.stringify(x.ranges) === JSON.stringify(S.duties[a].ranges.sea)));
+  await page.click('[data-act="undo"]');
+  S = await state();
+  assert.deepStrictEqual(on(S, a), A0);
+});
+
 test('master list filter: ticks are kept even when the import is cancelled', async () => {
   await page.click('[data-tab="roster"]');
   await page.evaluate(() => { document.querySelector('#fileMaster').value = ''; });

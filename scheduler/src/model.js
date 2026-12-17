@@ -39,7 +39,7 @@
     var out = {};
     list.forEach(function (d, i) {
       var id = 'd' + (i + 1);
-      out[id] = { id: id, name: d[0], sheet: d[1], ranges: { sea: R(d[2]), port: R(d[3]) }, target: { sea: 0, port: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' };
+      out[id] = { id: id, name: d[0], sheet: d[1], ranges: { sea: R(d[2]), port: R(d[3]) }, target: { sea: 0, port: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' || d[0] === 'LUNCH MDR' };
     });
     return out;
   }
@@ -75,6 +75,8 @@
     /* saves from before the station chart: the breakfast duty of the MDR gets it, as in the defaults */
     var flagged = Object.keys(S.duties).some(function (k) { return S.duties[k].stations !== undefined; });
     if (!flagged) Object.keys(S.duties).forEach(function (k) { S.duties[k].stations = S.duties[k].name === 'BREAKFAST MDR'; });
+    /* lunch in the MDR gets the station chart too (Dec 2026), once */
+    if (!S.lunchStations) { Object.keys(S.duties).forEach(function (k) { if (S.duties[k].name === 'LUNCH MDR') S.duties[k].stations = true; }); S.lunchStations = 1; }
     /* saves from before v2 of the column learning kept every unknown heading as "not used", which hid
        sign-on and sign-off columns ("Date On", "Date Leave") the app now knows */
     if (S.master && !S.master.learnV) {
@@ -171,6 +173,72 @@
       var st = day.stations[did];
       Object.keys(st).forEach(function (sid) { st[sid].crew = st[sid].crew.map(function (c) { return c && on[c] ? c : null; }); });
     });
+  }
+
+  /* copy one duty's chart to another (breakfast to lunch): closed stations and places. People of the source
+     who are not on the target duty are left out, or with addMissing join it first (if they can). */
+  function copyStations(S, iso, fromId, toId, addMissing) {
+    var day = S.days[iso], out = { placed: 0, added: [], left: [] };
+    var src = chart(S, iso, fromId), on = {};
+    day.assigns.forEach(function (a) { if (a.duty === toId) on[a.crew] = a; });
+    var tr = dutyRanges(S, toId, day.kind);
+    day.stations = day.stations || {};
+    day.stations[toId] = {};
+    var seen = {};
+    src.rows.forEach(function (r) {
+      if (r.closed) { setClosed(S, iso, toId, r.station.id, true); return; }
+      r.crew.forEach(function (cid, i) {
+        if (!cid) return;
+        if (!on[cid]) {
+          var ok = addMissing && available(S, S.crew[cid], iso).ok && tr.length;
+          if (!ok) { if (!seen[cid]) out.left.push(cid); seen[cid] = 1; return; }
+          on[cid] = addAssign(S, iso, cid, toId); out.added.push(cid);
+          on[cid].lead = false;
+        }
+        place(S, iso, toId, r.station.id, i, cid, false); out.placed++;
+      });
+    });
+    /* the leads of breakfast lead lunch too when they are on it */
+    src.leads.forEach(function (cid) {
+      if (on[cid]) on[cid].lead = true;
+      else if (addMissing && available(S, S.crew[cid], iso).ok && tr.length) { var a = addAssign(S, iso, cid, toId); a.lead = true; on[cid] = a; out.added.push(cid); }
+      else if (!seen[cid]) { out.left.push(cid); seen[cid] = 1; }
+    });
+    return out;
+  }
+  /* who of a duty's chart is not on another duty: what copyStations would leave out */
+  function notOn(S, iso, fromId, toId) {
+    var day = S.days[iso], c = chart(S, iso, fromId), on = {};
+    day.assigns.forEach(function (a) { if (a.duty === toId) on[a.crew] = 1; });
+    var seen = {}, out = [];
+    c.rows.forEach(function (r) { r.crew.forEach(function (cid) { if (cid && !on[cid] && !seen[cid]) { seen[cid] = 1; out.push(cid); } }); });
+    c.leads.forEach(function (cid) { if (!on[cid] && !seen[cid]) { seen[cid] = 1; out.push(cid); } });
+    return out;
+  }
+
+  /* switch the teams of two duties on a day: everyone on A goes to B and everyone on B to A, with the new
+     duty's hours (personal hours are not kept), their lead mark and note. Someone on both stays on both.
+     When both duties have a station chart, the charts go with their teams. */
+  function switchTeams(S, iso, aId, bId) {
+    var day = S.days[iso], ra = dutyRanges(S, aId, day.kind), rb = dutyRanges(S, bId, day.kind);
+    var inA = {}, inB = {}, out = { toB: 0, toA: 0, hours: [] };
+    day.assigns.forEach(function (x) { if (x.duty === aId) inA[x.crew] = 1; if (x.duty === bId) inB[x.crew] = 1; });
+    day.assigns.forEach(function (x) {
+      if (x.duty !== aId && x.duty !== bId) return;
+      if (inA[x.crew] && inB[x.crew]) return;
+      var fromR = x.duty === aId ? ra : rb, toR = x.duty === aId ? rb : ra;
+      if (toR.length && !sameRanges(x.ranges, fromR)) out.hours.push(x.crew);
+      if (x.duty === aId) { x.duty = bId; out.toB++; } else { x.duty = aId; out.toA++; }
+      if (toR.length) x.ranges = toR.map(function (r) { return r.slice(); });
+    });
+    var st = day.stations || {}, da = S.duties[aId], db = S.duties[bId];
+    if (da && db && da.stations && db.stations) {
+      var t = st[aId]; st[aId] = st[bId]; st[bId] = t;
+      if (!st[aId]) delete st[aId]; if (!st[bId]) delete st[bId];
+      day.stations = st;
+    }
+    tidyStations(S, iso);
+    return out;
   }
 
   function when(abs) { var dn = Math.floor(abs / 1440); return T.dateText(T.isoOf(dn)) + ' ' + T.fmt(abs - dn * 1440); }
@@ -326,7 +394,7 @@
     opts = opts || {};
     var iso = opts.iso || isoOfDate(res.meta && res.meta.date) || T.today();
     var kind = opts.kind || kindOf(res.meta) || 'sea';
-    var charts = res.charts || {}, stationDuty = dutyList(S).filter(function (d) { return d.stations && d.sheet === 'MDR'; })[0];
+    var charts = res.charts || {}, sdList = dutyList(S).filter(function (d) { return d.stations && d.sheet === 'MDR'; }), stationDuty = sdList[0];
     var people = crewList(S, true).map(function (p) { return { id: p.id, name: p.name, aliases: p.aliases }; });
     var dutyByKey = {}; dutyList(S).forEach(function (d) { dutyByKey[d.sheet + '|' + N.key(d.name)] = d.id; });
     var groups = [], newDuties = [], names = {};
@@ -343,7 +411,11 @@
         if (m) { start = (+m[1] % 12 + (/pm/i.test(m[3] || '') ? 12 : +m[1] === 12 ? 12 : 0)) * 60 + +m[2]; }
       }
       /* the station chart goes to the duty that has one, unless the file names a duty of ours */
-      if (rows && !dutyId && stationDuty) dutyId = stationDuty.id;
+      if (rows && !dutyId && stationDuty) {
+        var meal = (text.match(/breakfast|brunch|lunch/i) || [''])[0].toUpperCase();
+        var byMeal = meal && sdList.filter(function (d) { return d.name.toUpperCase().indexOf(meal) >= 0; })[0];
+        dutyId = (byMeal || stationDuty).id;
+      }
       if (!dutyId) {
         var nd = newDuties.filter(function (x) { return x.key === k; })[0];
         if (!nd) {
@@ -393,7 +465,7 @@
       if (p && N.key(p.name) !== k && (p.aliases || []).indexOf(k) < 0) p.aliases = (p.aliases || []).concat([k]);
     });
     S.days[plan.iso] = { iso: plan.iso, kind: plan.kind, port: plan.port, assigns: [], dinner: {}, overrides: [] };
-    var seen = {};
+    var seen = {}, charted = false;
     plan.groups.forEach(function (g) {
       g.entries.forEach(function (e) {
         var cid = idOf[e.name]; if (!cid) return;
@@ -401,7 +473,8 @@
         var a = addAssign(S, plan.iso, cid, g.dutyId, e.ranges.length ? e.ranges : null);
         a.lead = e.lead; a.note = e.note;
       });
-      if (g.chart) importChart(S, plan.iso, g.dutyId, g.chart, idOf, !!(decide || {}).__useChart);
+      /* the file's station list comes from its first chart only */
+      if (g.chart) { importChart(S, plan.iso, g.dutyId, g.chart, idOf, !!(decide || {}).__useChart && !charted); charted = true; }
     });
     return S.days[plan.iso];
   }
@@ -436,7 +509,7 @@
   var api = { VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
-    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, readCharts: readCharts, isChart: isChart };
+    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.model = api; }
 })(typeof window !== 'undefined' ? window : this);

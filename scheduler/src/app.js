@@ -68,9 +68,10 @@
     /* Timeline, or the station chart of a duty that has one */
     var sd = M.stationDuties(S, ui.iso);
     if (ui.view !== 'timeline' && !sd.some(function (x) { return x.id === ui.view; })) ui.view = 'timeline';
-    $('#viewBar').hidden = !sd.length;
-    $('#viewBar').innerHTML = '<div class="seg"><button type="button" data-act="view" data-v="timeline" class="' + (ui.view === 'timeline' ? 'on' : '') + '">Timeline</button>' +
-      sd.map(function (x) { var c = M.chart(S, ui.iso, x.id); return '<button type="button" data-act="view" data-v="' + x.id + '" class="' + (ui.view === x.id ? 'on' : '') + '">Stations · ' + esc(x.name) + (c.free.length ? ' <span class="tag warn">' + c.free.length + ' to place</span>' : '') + '</button>'; }).join('') + '</div>';
+    $('#viewBar').hidden = false;
+    $('#viewBar').innerHTML = (sd.length ? '<div class="seg"><button type="button" data-act="view" data-v="timeline" class="' + (ui.view === 'timeline' ? 'on' : '') + '">Timeline</button>' +
+      sd.map(function (x) { var c = M.chart(S, ui.iso, x.id); return '<button type="button" data-act="view" data-v="' + x.id + '" class="' + (ui.view === x.id ? 'on' : '') + '">Stations · ' + esc(x.name) + (c.free.length ? ' <span class="tag warn">' + c.free.length + ' to place</span>' : '') + '</button>'; }).join('') + '</div>' : '') +
+      '<span class="spacer"></span><button type="button" class="sbtn" data-act="switchteam" title="Everyone on one shift goes to the other, and the other way round">⇄ Switch team</button>';
     var st = ui.view !== 'timeline';
     $('#dutyBar').hidden = st; $('#gantt').hidden = st; $('#stations').hidden = !st;
     if (st) renderStations(ui.view); else { renderDutyBar(); renderGantt(); }
@@ -102,14 +103,78 @@
       return '<tr class="' + (r.closed ? 'closed' : '') + '"><td class="lb"' + tint + '>' + esc(r.station.label) + '</td><td class="tb"' + tint + '>' + esc(r.station.tables) + '</td>' + slots +
         '<td class="cl"><label title="Closed today"><input type="checkbox" data-closed="' + sid + '"' + (r.closed ? ' checked' : '') + '> closed</label></td></tr>';
     }).join('');
+    var others = M.stationDuties(S, ui.iso).filter(function (o) { return o.id !== dutyId && M.chart(S, ui.iso, o.id).rows.some(function (r) { return r.closed || r.crew[0] || r.crew[1]; }); });
     $('#stations').innerHTML = '<div class="sthead"><h2>' + esc(x.name + ' ' + hours) + '</h2><span class="muted">' + nonLeads.length + ' crew · ' +
-      c.rows.filter(function (r) { return r.closed; }).length + ' closed · Stations and tables are set in Templates</span></div>' +
+      c.rows.filter(function (r) { return r.closed; }).length + ' closed · Stations and tables are set in Templates</span>' +
+      (others.length ? '<span class="spacer"></span>' + others.map(function (o) { return '<button type="button" class="sbtn" data-act="copyst" data-from="' + o.id + '">⧉ Copy stations from ' + esc(o.name) + '</button>'; }).join('') : '') + '</div>' +
       '<div class="free"><b>' + (c.free.length ? c.free.length + ' without a station' : '✓ Everyone has a station') + '</b>' +
       '<span class="muted" style="font-size:12px"> — drag a name onto a place, tap a name then a place, or pick from the lists. Names dropped from the left join ' + esc(x.name) + '.</span>' +
       (c.free.length ? '<div class="schips">' + c.free.map(function (k) { return '<span class="schip' + (ui.sel === k ? ' sel' : '') + '" draggable="true" data-schip="' + k + '">' + esc(name(k)) + '</span>'; }).join('') + '</div>' : '') + '</div>' +
       '<table class="stc"><thead><tr><th>ST #</th><th>Tables</th><th colspan="2">' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted" style="font-weight:400">Leads show here (tick “Leads this group” on the Timeline)</span>') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
     $('#dayArea').classList.toggle('target-hint', !!ui.sel);
   }
+  /* copy another duty's chart here (breakfast to lunch) */
+  function copyStationsFrom(fromId) {
+    var toId = ui.view, d = day(), from = S.duties[fromId], to = S.duties[toId];
+    if (!from || !to) return;
+    var cur = M.chart(S, ui.iso, toId), has = cur.rows.some(function (r) { return r.crew[0] || r.crew[1] || r.closed; });
+    var missing = M.notOn(S, ui.iso, fromId, toId);
+    var canAdd = (to.ranges[d.kind] || []).length;
+    function go(add) {
+      var res;
+      closeDlg();
+      change(function () { res = M.copyStations(S, ui.iso, fromId, toId, add); });
+      toast('Copied from ' + from.name + ': ' + res.placed + ' place' + (res.placed === 1 ? '' : 's') + (res.added.length ? ', ' + res.added.length + ' joined ' + to.name : '') +
+        (res.left.length ? '. Left out (not on ' + to.name + '): ' + res.left.map(name).join('; ') : '') + '. Undo puts it back.', res.left.length ? 9000 : 4500);
+    }
+    if (!missing.length && !has) return go(false);
+    var body = (has ? '<p>This replaces the stations already set on <b>' + esc(to.name) + '</b>.</p>' : '') +
+      (missing.length ? '<p><b>' + missing.length + '</b> of the ' + esc(from.name) + ' team ' + (missing.length === 1 ? 'is' : 'are') + ' not on ' + esc(to.name) + ' yet:</p><div class="list" style="max-height:180px;overflow:auto">' +
+        missing.map(function (k) { return '<div>' + esc(name(k)) + '</div>'; }).join('') + '</div>' +
+        (canAdd ? '' : '<p class="muted">' + esc(to.name) + ' has no times for a ' + d.kind + ' day, so they can only be left out.</p>') : '');
+    var btns = [{ id: 'cancel', label: 'Cancel' }];
+    if (missing.length) { btns.push({ id: 'only', label: 'Copy, leave them out' }); if (canAdd) btns.push({ id: 'add', label: 'Copy and add them to ' + to.name, cls: 'primary' }); }
+    else btns.push({ id: 'only', label: 'Copy', cls: 'primary' });
+    dialog('Copy stations from ' + from.name, body, btns, function (act) { if (act === 'cancel') return closeDlg(); go(act === 'add'); });
+  }
+
+  /* switch the teams of two shifts */
+  function openSwitch() {
+    var d = day(), ds = runningDuties();
+    var cnt = function (id) { return d.assigns.filter(function (a) { return a.duty === id; }).length; };
+    var withCrew = ds.filter(function (x) { return cnt(x.id); });
+    if (ds.length < 2 || !withCrew.length) { toast('Switching needs two shifts on this day with people on at least one.'); return; }
+    var a0 = withCrew[0].id, b0 = (ds.filter(function (x) { return x.id !== a0 && x.sheet === S.duties[a0].sheet; })[0] || ds.filter(function (x) { return x.id !== a0; })[0]).id;
+    function sel(id, cur) { return '<select id="' + id + '" style="width:100%;max-width:none">' + ds.map(function (x) { return '<option value="' + x.id + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(T.rangesText(x.ranges[d.kind]) || 'no times') + ' · ' + cnt(x.id) + ' on it</option>'; }).join('') + '</select>'; }
+    dialog('Switch team', '<p class="muted" style="margin-top:0">Everyone on the first shift goes to the second, and everyone on the second to the first. They take the new shift\'s hours; leads stay leads.</p>' +
+      '<div class="form" style="grid-template-columns:auto minmax(0,1fr)"><label for="swA">Shift</label>' + sel('swA', a0) + '<label for="swB">with</label>' + sel('swB', b0) + '</div><div id="swPrev" class="list" style="margin-top:10px"></div>',
+      [{ id: 'cancel', label: 'Cancel' }, { id: 'go', label: '⇄ Switch', cls: 'primary' }],
+      function (act) {
+        if (act === 'cancel') return closeDlg();
+        var a = $('#swA').value, b = $('#swB').value;
+        if (a === b) { toast('Pick two different shifts.'); return; }
+        if (!cnt(a) && !cnt(b)) { toast('Nobody is on either shift.'); return; }
+        var res; closeDlg();
+        change(function () { res = M.switchTeams(S, ui.iso, a, b); });
+        toast('Switched: ' + res.toB + ' → ' + S.duties[b].name + ', ' + res.toA + ' → ' + S.duties[a].name + '.' +
+          (res.hours.length ? ' Personal hours reset for ' + res.hours.map(name).join('; ') + '.' : '') + ' Undo puts it back.', res.hours.length ? 8000 : 4500);
+      });
+    function prev() {
+      var a = $('#swA').value, b = $('#swB').value, el = $('#swPrev');
+      if (a === b) { el.innerHTML = '<div class="muted">Pick two different shifts.</div>'; return; }
+      var both = {}, inA = {}; d.assigns.forEach(function (x) { if (x.duty === a) inA[x.crew] = 1; });
+      d.assigns.forEach(function (x) { if (x.duty === b && inA[x.crew]) both[x.crew] = 1; });
+      var line = function (from, to) {
+        var ps = d.assigns.filter(function (x) { return x.duty === from && !both[x.crew]; });
+        var miss = !(S.duties[to].ranges[d.kind] || []).length;
+        return '<div><b>' + ps.length + '</b> from ' + esc(S.duties[from].name) + ' → ' + esc(S.duties[to].name) + ' ' + esc(T.rangesText(S.duties[to].ranges[d.kind])) +
+          (miss && ps.length ? ' <span class="tag warn">no ' + d.kind + ' day times: they keep their hours</span>' : '') + '</div>';
+      };
+      el.innerHTML = line(a, b) + line(b, a) + (Object.keys(both).length ? '<div class="muted">' + Object.keys(both).length + ' on both stay as they are.</div>' : '');
+    }
+    $('#swA').onchange = prev; $('#swB').onchange = prev; prev();
+  }
+
   /* place a person on a slot; someone not on the duty joins it first */
   function placeAt(slotKey, cid, second) {
     var p = slotKey.split(':'), dutyId = ui.view, d = day(), x = S.duties[dutyId];
@@ -704,6 +769,8 @@
       if (ui.view !== 'timeline') { ui.view = 'timeline'; renderBoard(); }
       showMe(p); return;
     }
+    if (act === 'switchteam') return openSwitch();
+    if (act === 'copyst') return copyStationsFrom(t.getAttribute('data-from'));
     if (act === 'view') { ui.view = t.getAttribute('data-v'); ui.sel = null; renderBoard(); return; }
     if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
     if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = { id: id, name: 'NEW DUTY', sheet: 'MDR', ranges: { sea: [], port: [] }, target: { sea: 0, port: 0 }, order: M.dutyList(S).length, half: 0 }; }); return; }
