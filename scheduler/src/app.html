@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReCrew Scheduler</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect width=%2724%27 height=%2724%27 rx=%275%27 fill=%27%230e2233%27/%3E%3Cpath d=%27M5 8h9M5 12h14M5 16h7%27 stroke=%27%235fd0e0%27 stroke-width=%272.4%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<meta name="theme-color" content="#0e2233">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+
+<header id="top">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#5fd0e0" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h10M4 12h16M4 17h8"/></svg>
+    <span class="lbl">ReCrew Scheduler</span>
+  </div>
+  <div class="daynav">
+    <button class="ibtn" data-act="prevday" title="Previous day" aria-label="Previous day">‹</button>
+    <input type="date" id="dayPick" aria-label="Day">
+    <button class="ibtn" data-act="nextday" title="Next day" aria-label="Next day">›</button>
+    <button class="daypill" id="dayPill" data-act="dayinfo" title="Sea or port day, port name"></button>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="board" class="on">Day board</button>
+    <button data-tab="roster">Roster</button>
+    <button data-tab="templates">Templates</button>
+    <button data-tab="rules">Rules</button>
+  </nav>
+  <div class="spacer"></div>
+  <button class="btn" data-act="undo" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↶<span class="lbl"> Undo</span></button>
+  <button class="btn" data-act="print" title="Print the schedule (A4 landscape)">🖶<span class="lbl"> Print</span></button>
+  <button class="btn primary" data-act="excel" title="Excel file in the on-board layout, for Crew Assigner">⤓<span class="lbl"> Excel</span></button>
+  <div class="menu-wrap">
+    <button class="btn" data-act="menu" aria-haspopup="true" title="More">☰</button>
+    <div class="menu" id="menu">
+      <button data-act="importsched">Import a schedule (Excel)…</button>
+      <button data-act="importmaster">Import the crew master list…</button>
+      <hr>
+      <button data-act="backup">Save a backup (JSON)</button>
+      <button data-act="restore">Open a backup…</button>
+      <hr>
+      <small>Everything is kept in this browser on this computer. Save a backup now and then.</small>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <!-- day board -->
+  <section id="tab-board" class="tab on">
+    <aside id="side">
+      <div class="sidehead">
+        <input type="search" id="crewSearch" placeholder="Find crew…" aria-label="Find crew">
+        <label class="chk"><input type="checkbox" id="onlyFree" checked> Free today only</label>
+      </div>
+      <div id="crewList" class="crewlist"></div>
+      <p class="hint">Drag a name onto a duty, or tap a name and then a duty.</p>
+    </aside>
+    <div id="centre">
+      <div id="empty" class="emptyday" hidden></div>
+      <div id="dayArea">
+        <div id="dutyBar" class="dutybar"></div>
+        <div id="gantt" class="gantt"></div>
+      </div>
+    </div>
+    <aside id="issues">
+      <div class="issuehead"><b>Checks</b><span id="issueCount" class="count"></span></div>
+      <div id="issueList"></div>
+    </aside>
+  </section>
+
+  <section id="tab-roster" class="tab page"></section>
+  <section id="tab-templates" class="tab page"></section>
+  <section id="tab-rules" class="tab page"></section>
+</main>
+
+<div id="print" aria-hidden="true"></div>
+<div id="toast" role="status"></div>
+<input type="file" id="fileSched" accept=".xlsx,.xls,.xlsm" hidden>
+<input type="file" id="fileMaster" accept=".xlsx,.xls,.xlsm,.csv" hidden>
+<input type="file" id="fileBackup" accept=".json" hidden>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+<script>/*__XLSX__*/</script>
+<script>/*__PARSER__*/</script>
+<script>/*__TIME__*/</script>
+<script>/*__REST__*/</script>
+<script>/*__NAMES__*/</script>
+<script>/*__MASTER__*/</script>
+<script>/*__MODEL__*/</script>
+<script>/*__LAYOUT__*/</script>
+<script>/*__STORE__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

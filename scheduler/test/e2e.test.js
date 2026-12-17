@@ -1,0 +1,189 @@
+/* End-to-end, in Chromium, on the built offline file: import the master list, import a schedule,
+ * build a day, break a rule, fix it, export to Excel and read that back with Crew Assigner's reader.
+ * Run: npm run build:scheduler && node --test scheduler/test/e2e.test.js */
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path'), fs = require('fs');
+const { chromium } = require('playwright');
+const XLSX = require('xlsx');
+const P = require('../../src/parser.js');
+
+const FILE = 'file://' + path.join(__dirname, '../../dist/ReCrewScheduler.html');
+const FIX = path.join(__dirname, 'fixtures');
+const SHOTS = path.join(__dirname, 'shots');
+
+let browser, page, errors = [];
+test.before(async () => {
+  require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'make-fixtures.js')]);
+  fs.mkdirSync(SHOTS, { recursive: true });
+  browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
+  page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(FILE);
+  await page.waitForFunction(() => window.__rs && window.__rs());
+});
+test.after(async () => { await browser.close(); });
+
+const state = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__rs())));
+async function dlgButton(label) { await page.locator('#dlg .df button', { hasText: label }).click(); }
+
+test('master list: columns found by name, my department chosen, review, apply', async () => {
+  await page.click('[data-tab="roster"]');
+  await page.setInputFiles('#fileMaster', path.join(FIX, 'demo-master-list.xlsx'));
+  await page.waitForSelector('#dlg[open] >> text=Who is my crew?');
+  await page.locator('#dlg input[data-f="department"][value="Restaurant"]').check();
+  await dlgButton('Next');
+  await page.waitForSelector('#dlg[open] >> text=Review the master list');
+  assert.ok(await page.locator('#dlg >> text=New joiners (60)').count());
+  await dlgButton('Apply');
+  const S = await state();
+  assert.strictEqual(Object.keys(S.crew).length, 60);
+  assert.ok(Object.values(S.crew).some(p => p.name === 'Dela Cruz, Juan Miguel' && p.signOn === '2026-09-01' && p.empNo === '10001'));
+});
+
+test('re-import shows exactly the changes and keeps notes', async () => {
+  const id = await page.evaluate(() => { const S = window.__rs(); const p = Object.values(S.crew).find(x => x.empNo === '10004'); p.notes = 'Speaks Italian'; return p.id; });
+  await page.setInputFiles('#fileMaster', path.join(FIX, 'demo-master-list-2.xlsx'));
+  await page.waitForSelector('#dlg[open] >> text=Who is my crew?');
+  assert.ok(await page.locator('#dlg input[data-f="department"][value="Restaurant"]').isChecked(), 'filter remembered');
+  await dlgButton('Next');
+  await page.waitForSelector('#dlg[open] >> text=Review the master list');
+  const txt = await page.locator('#dlg .db').innerText();
+  assert.match(txt, /New joiners \(1\)/); assert.match(txt, /Lopez, Carmen/);
+  assert.match(txt, /no longer on the list \(1\)/);
+  assert.match(txt, /Changed \(1\)/); assert.match(txt, /Jr. Waiter → Waiter/);
+  await dlgButton('Apply');
+  const S = await state();
+  assert.strictEqual(S.crew[id].notes, 'Speaks Italian');
+  assert.strictEqual(S.crew[id].position, 'Waiter');
+});
+
+test('importing the Dec 6 schedule: every name matched or asked about', async () => {
+  await page.setInputFiles('#fileSched', path.join(FIX, 'demo-schedule-dec6.xlsx'));
+  await page.waitForSelector('#dlg[open] >> text=Import demo-schedule-dec6.xlsx');
+  const asked = await page.locator('#dlg select[data-nm]').count();
+  const body = await page.locator('#dlg .db').innerText();
+  const matched = +body.match(/(\d+) names? matched/)[1];
+  /* typos, a missing middle name, CAPS-only spelling handled; the made-up typos are asked about */
+  assert.ok(asked >= 1 && asked <= 6, 'asked ' + asked);
+  assert.ok(matched >= 45, 'matched ' + matched);
+  await page.screenshot({ path: path.join(SHOTS, 'import.png') });
+  await dlgButton('Import');
+  const S = await state();
+  const day = S.days['2026-12-06'];
+  assert.ok(day && day.kind === 'port' && day.port === 'St Lucia');
+  assert.ok(day.assigns.length >= 50, 'places ' + day.assigns.length);
+});
+
+test('the board shows the day, rule problems are listed and can be shown', async () => {
+  await page.click('[data-tab="board"]');
+  await page.waitForSelector('.grow');
+  await page.screenshot({ path: path.join(SHOTS, 'board.png') });
+  /* in the demo file: breakfast + lunch + dinner leaves rest in three pieces; one joiner is not on board yet */
+  const issues = await page.locator('#issueList .issue').allInnerTexts();
+  assert.ok(issues.some(t => /Dela Cruz, Juan Miguel: rest in the 24 h from Sun 6 Dec 05:30 is split into 3 periods/.test(t)), issues.join('\n'));
+  assert.ok(issues.some(t => /not on board yet \(signs on Sat 12 Dec\)/.test(t)));
+  assert.ok(issues.some(t => /signs off on Wed 9 Dec/.test(t)));
+  await page.locator('#issueList .issue', { hasText: 'split into 3 periods' }).first().locator('button').click();
+  await page.waitForSelector('.grow.flash');
+  assert.ok(await page.locator('.band').count() >= 1);
+});
+
+test('break a rule by dragging, then fix it', async () => {
+  /* someone with nothing in the afternoon gets stretched into dinner */
+  const S = await state(), day = S.days['2026-12-06'];
+  const a = day.assigns.find(x => S.duties[x.duty].name === 'BREAKFAST TEAM' && x.ranges.length === 1);
+  const before = (await state()).days['2026-12-06'].assigns.length;
+  const bar = page.locator('.bar[data-a="' + a.id + '"]');
+  await bar.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const box = await bar.boundingBox();
+  const track = await bar.locator('xpath=..').boundingBox();
+  const perMin = track.width / (23.5 * 60 - 5 * 60);
+  /* pull the right end from 09:30 to 17:00 */
+  await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 3 + perMin * 450, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  let s2 = await state();
+  const a2 = s2.days['2026-12-06'].assigns.find(x => x.id === a.id);
+  assert.deepStrictEqual(a2.ranges, [[390, 1020]]);
+  const nm = s2.crew[a.crew].name;
+  let issues = await page.locator('#issueList .issue').allInnerTexts();
+  assert.ok(issues.some(t => t.includes(nm) && /two places|without rest|rest in the 24/i.test(t)), issues.join('\n'));
+  await page.screenshot({ path: path.join(SHOTS, 'broken.png') });
+  /* fix: undo */
+  await page.click('#btnUndo');
+  s2 = await state();
+  assert.deepStrictEqual(s2.days['2026-12-06'].assigns.find(x => x.id === a.id).ranges, [[390, 570]]);
+  assert.strictEqual(s2.days['2026-12-06'].assigns.length, before);
+  issues = await page.locator('#issueList .issue').allInnerTexts();
+  assert.ok(!issues.some(t => t.includes(nm)), 'fixed');
+});
+
+test('drop a name on a duty, change times in the dialog', async () => {
+  await page.uncheck('#onlyFree'); await page.check('#onlyFree');
+  const free = page.locator('#crewList .crew:not(.na)').first();
+  const cid = await free.getAttribute('data-crew');
+  await free.dragTo(page.locator('.dline', { hasText: 'HC SERVICE' }).first());
+  let S = await state();
+  const a = S.days['2026-12-06'].assigns.find(x => x.crew === cid);
+  assert.ok(a && S.duties[a.duty].name === 'HC SERVICE');
+  await page.locator('.bar[data-a="' + a.id + '"]').click();
+  await page.fill('#aTimes', '11:00-13:30');
+  await page.check('#aLead');
+  await dlgButton('Save');
+  S = await state();
+  const a2 = S.days['2026-12-06'].assigns.find(x => x.id === a.id);
+  assert.deepStrictEqual([a2.ranges, a2.lead], [[[660, 810]], true]);
+});
+
+test('Excel export asks for a reason while problems remain, logs it, and Crew Assigner reads the file', async () => {
+  await page.click('[data-act="excel"]');
+  await page.waitForSelector('#dlg[open] >> text=rule problem');
+  await page.fill('#ovReason', 'Demo day, fixing tomorrow');
+  const [dl] = await Promise.all([page.waitForEvent('download'), dlgButton('Go ahead')]);
+  const out = path.join(SHOTS, 'export.xlsx');
+  await dl.saveAs(out);
+  const S = await state();
+  assert.strictEqual(S.log.length, 1);
+  assert.strictEqual(S.days['2026-12-06'].overrides[0].reason, 'Demo day, fixing tomorrow');
+  const res = P.parseWorkbook(XLSX, XLSX.readFile(out, { cellStyles: true, cellDates: true, cellFormula: true }));
+  const want = S.days['2026-12-06'].assigns.length;
+  assert.strictEqual(res.entries.length, want);
+  assert.strictEqual(res.meta.port, 'St Lucia');
+});
+
+test('print: one page per sheet, big letters', async () => {
+  await page.evaluate(() => { window.print = () => { window.__printed = true; }; });
+  await page.click('[data-act="print"]');
+  await page.fill('#ovReason', 'Demo');
+  await dlgButton('Go ahead');
+  const info = await page.evaluate(() => ({ pages: document.querySelectorAll('#print .pp').length, sizes: [...document.querySelectorAll('#print .pp')].map(p => parseFloat(p.style.fontSize)), printed: window.__printed }));
+  assert.strictEqual(info.pages, 2);
+  assert.ok(info.printed);
+  info.sizes.forEach(s => assert.ok(s >= 11, 'font ' + s + 'px'));
+  await page.emulateMedia({ media: 'print' });
+  await page.pdf({ path: path.join(SHOTS, 'print.pdf'), format: 'A4', landscape: true, printBackground: true });
+  await page.emulateMedia({ media: 'screen' });
+});
+
+test('a new day from the template and yesterday\'s team; data survives a reload', async () => {
+  await page.click('[data-act="nextday"]');
+  await page.waitForSelector('#empty:not([hidden])');
+  await page.selectOption('#ndKind', 'sea');
+  await page.click('[data-act="makeday"]');
+  let S = await state();
+  const d7 = S.days['2026-12-07'];
+  assert.ok(d7 && d7.kind === 'sea' && d7.assigns.length > 40);
+  const bell = d7.assigns.find(x => S.duties[x.duty].name.startsWith('BELLBOX'));
+  assert.deepStrictEqual(bell.ranges, [[540, 900]]);   /* sea-day pantry hours */
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.waitForFunction(() => window.__rs && window.__rs() && window.__rs().days['2026-12-07']);
+  S = await state();
+  assert.strictEqual(S.days['2026-12-07'].assigns.length, d7.assigns.length);
+});
+
+test('no script errors', () => { assert.deepStrictEqual(errors, []); });

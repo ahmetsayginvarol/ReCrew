@@ -91,3 +91,15 @@ test('coverage counts people per slot against the target inside the duty hours',
   assert.deepStrictEqual([at(11 * 60 + 30).n, at(11 * 60 + 30).target], [1, 2]);
   assert.deepStrictEqual([at(14 * 60).n, at(14 * 60).target], [0, 0]);
 });
+
+test('duties new to the templates keep the order they have in the imported file', () => {
+  const { S } = setup();
+  const res = { meta: { date: new Date(2026, 11, 6, 12), sea: 'SEA DAY' }, warnings: [],
+    blocks: [{ key: 'b1', title: 'EARLY TEAM 05:30-09:30', sheet: 'dec 6' }, { key: 'b2', title: 'LUNCH MDR 11:30-14:30', sheet: 'dec 6' }, { key: 'b3', title: 'LATE LUNCH 13:00-15:00', sheet: 'dec 6' }],
+    entries: [{ name: 'Cruz, Juan', blockKey: 'b1' }, { name: 'Cruz, Juan', blockKey: 'b2' }, { name: 'Tan, Wei', blockKey: 'b3' }] };
+  M.applyImport(S, M.planImport(S, res, {}), {});
+  const names = M.dutyList(S).map(d => d.name);
+  assert.ok(names.indexOf('EARLY TEAM') < names.indexOf('LUNCH MDR'), names.join());
+  assert.strictEqual(names.indexOf('LATE LUNCH'), names.indexOf('LUNCH MDR') + 1, names.join());
+  assert.deepStrictEqual(M.dutyList(S).map(d => d.order), names.map((n, i) => i));
+});

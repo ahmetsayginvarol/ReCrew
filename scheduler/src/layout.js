@@ -85,13 +85,18 @@
         if (sh.port) put(1, c0 + 2, sh.port, ST.port);
         put(2, c0 + 2, sh.kind, ST.port);
         var r = 4;
-        gs.forEach(function (g) {
-          /* leads sit right above their group's header, as on board */
-          g.leads.forEach(function (l) { put(r, c0 + 1, l.text, ST.lead); r++; });
+        gs.forEach(function (g, gi) {
+          /* Leads sit right above their group's header, as on board. Names above a half's first header are
+             read as the page's own leads, so the first group's leads go just under its header instead, and
+             the next header is kept far enough below that they cannot be taken for its leads. */
+          var under = gi === 0 && g.leads.length;
+          if (!under) g.leads.forEach(function (l) { put(r, c0 + 1, l.text, ST.lead); r++; });
           put(r, c0, g.header, ST.head); put(r, c0 + 1, '', ST.head); put(r, c0 + 2, '', ST.head);
           merges.push({ s: { r: r, c: c0 }, e: { r: r, c: c0 + 2 } }); r++;
+          var lastLead = -9;
+          if (under) g.leads.forEach(function (l) { put(r, c0 + 1, l.text, ST.lead); lastLead = r; r++; });
           g.rows.forEach(function (x) { put(r, c0, x.n, ST.num); put(r, c0 + 1, x.text, ST.name); r++; });
-          r++;
+          r = Math.max(r + 1, lastLead + 4);
         });
         put(r, c0 + 1, 'Subject to change · 24-hour ship time', ST.foot); r++;
         maxR = Math.max(maxR, r);

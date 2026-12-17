@@ -1,0 +1,75 @@
+# ReCrew Scheduler
+
+ReCrew Scheduler builds the daily breakfast and lunch crew schedule: the main dining room (MDR) and the W.F.M / Horizon Court duties. It checks MLC rest rules on every change, prints the on-board layout, and saves an Excel file that Crew Assigner reads as it is.
+
+Dinner is not planned here; it has its own schedule. Its fixed hours (16:40–23:00 by default) still count in the rest checks.
+
+It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge with no install and no internet. `dist/Open ReCrew Scheduler.bat` opens it in its own app window. Data stays in the browser (IndexedDB). Save a JSON backup from the ☰ menu now and then.
+
+## Phase 1: what is in it
+
+- **Master list import** (☰ → Import the crew master list, or Roster):
+  - The header row is found by itself. Each column is matched by its heading: crew number, name or surname + given names, position, department, sign-on, sign-off, cabin, nationality.
+  - Any correction you make is remembered for the next list.
+  - "My crew" is a saved filter on department and position.
+  - A re-import shows new joiners, leavers, changes and possible renames or new numbers before anything changes. Notes, days off, dinner settings and confirmed name spellings survive every re-import.
+- **Schedule import** (☰ → Import a schedule): reads an existing day with Crew Assigner's reader.
+  - Names that match the master list exactly, or a spelling you confirmed before, go straight in.
+  - The rest are shown with suggestions (typos, missing middle names). Confirmed spellings are kept.
+  - Duties the templates don't have yet are added.
+- **Templates:** duties with sea-day and port-day times, headcount targets, sheet (MDR / WFM) and print half.
+- **Day board:**
+  - one row per person, with a bar per duty from 05:00 to 23:30;
+  - drag a bar to move it, or its ends to stretch it (15-minute steps);
+  - drag a name from the list onto a duty, or tap a name and then a duty;
+  - click a bar for exact times, lead, note or a change of duty;
+  - a headcount curve per duty, with its target line;
+  - a new day starts empty, or from another day's team with the right sea/port times.
+- **Checks** (live, red): MLC 2006 A2.3 rest and availability.
+  - Rest: 10 h in any rolling 24 h, 77 h in any 7 days, at most 2 rest periods with one of at least 6 h, at most 14 h between rest periods. A break under 60 minutes is not rest.
+  - The week before and after each day is taken into account.
+  - Availability: before sign-on, after sign-off, day off, left the list, two places at once (dinner included).
+  - "Signs off this week" is a note, not an error.
+  - Every check has a **Show me** link.
+- **Print** (one A4 landscape page per sheet, in two halves, with letters as big as fit) and **Excel** in the same layout.
+  - Headers are written as `LUNCH W.F.M 09:30-11:00 & 11:30-16:00`.
+  - Leads are dark rows above their group.
+  - Personal hours and notes go in brackets after the name.
+  - While red problems remain, printing or exporting asks for a reason. The reason is logged (Rules → Go-aheads).
+
+The rest check is a planning pre-check. The ship's hours-of-rest system stays the official record.
+
+### How "at most two rest periods" is judged
+
+The 10 h and 77 h minimums are checked on every rolling window. The two-period rule is judged on the 24 hours from each start of work. A window that started mid-night would cut the night's rest in two and wrongly flag the legal 6 h + 4 h day.
+
+## Build and test
+
+```
+npm install
+npm run build:scheduler       # writes dist/ReCrewScheduler.html
+npm run test:scheduler        # rules engine, master list, model, Excel round trip, browser end to end
+```
+
+- **Unit tests** (`scheduler/test/*.test.js`, Node's own test runner):
+  - the rest engine, compared against a minute-by-minute brute force;
+  - master-list import and re-import;
+  - name matching;
+  - the day checks;
+  - the Excel export, read back with Crew Assigner's `src/parser.js` and imported back into the Scheduler.
+- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, make a new day, reload.
+- **Test files:** `make-fixtures.js` writes made-up files in the shape of the real ones to `scheduler/test/fixtures/` (not in git). Real schedules contain names, so they stay out of the repository too. Put them in the same folder.
+
+## Source
+
+| File | What it does |
+|---|---|
+| `src/time.js` | Times as minutes; reads every way hours are written on board ("@ 5:30 TILL 11:30", "11:30 TILL 1:30", "12:00 AM - 2:30 PM", sea/port variants). |
+| `src/rest.js` | MLC rest rules on absolute minutes (rolling windows across midnight). |
+| `src/names.js` | Name keys and fuzzy matching. |
+| `src/master.js` | Master list: header detection, learned mapping, records, filter, review of changes. |
+| `src/model.js` | The state, day checks, coverage, new day from a template, schedule import. |
+| `src/layout.js` | The on-board layout for print and Excel (xlsx-js-style). |
+| `src/store.js` | IndexedDB storage and JSON backups. |
+| `src/app.*` | The screens. |
+| `build.js` | Inlines everything (and Crew Assigner's reader) into one file. |

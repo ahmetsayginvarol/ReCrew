@@ -90,3 +90,20 @@ test('one page per sheet: two sheets, MDR first, halves balanced', () => {
   const { res } = roundTrip(S, '2026-12-06');
   assert.deepStrictEqual(res.sheets, ['6 Dec', '6 Dec WFM']);
 });
+
+test('leads of the first group in each half stay with their group', () => {
+  const S = build(), iso = '2026-12-06', day = S.days[iso];
+  /* every group gets a lead, and one group has a single member */
+  const byDuty = {};
+  day.assigns.forEach(a => { (byDuty[a.duty] = byDuty[a.duty] || []).push(a); });
+  Object.values(byDuty).forEach(as => { as[0].lead = true; });
+  const lone = M.dutyList(S).find(d => d.name === 'HC SERVICE').id;
+  day.assigns = day.assigns.filter(a => a.duty !== lone || a.lead);
+  M.addAssign(S, iso, 'c23', lone);
+  const { res } = roundTrip(S, iso);
+  assert.deepStrictEqual(res.meta.leads.filter(n => n !== S.settings.sheets.MDR && n !== S.settings.sheets.WFM), []);
+  const title = {}; res.blocks.forEach(b => { title[b.key] = b.title; });
+  const got = res.entries.map(e => [N.key(e.name), T.stripTimes(title[e.blockKey]), !!e.lead].join('|')).sort();
+  const want = day.assigns.map(a => [N.key(S.crew[a.crew].name), S.duties[a.duty].name, !!a.lead].join('|')).sort();
+  assert.deepStrictEqual(got, want);
+});

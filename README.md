@@ -2,7 +2,7 @@
 
 Crew Assigner reads the daily dining-crew schedule (.xls/.xlsx/.csv/.pdf) and lets managers place crew on stations by drag and drop (or tap on a phone). It prints crew sheets, a floor map and a check-off list, keeps a work history per person, and saves to a JSON database file.
 
-This branch holds the **source of the offline single-file app**. The online parts (Cloudflare Worker, crew and manager pages) are on `main`.
+This branch holds the **source of the offline single-file app**, and its sister app **ReCrew Scheduler** (`scheduler/`, built to `dist/ReCrewScheduler.html`), which makes the daily schedule that Crew Assigner reads. See `scheduler/README.md`. The online parts (Cloudflare Worker, crew and manager pages) are on `main`.
 
 © All rights reserved · Created by Ahmet Saygin VAROL
 

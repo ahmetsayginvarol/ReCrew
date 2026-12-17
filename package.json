@@ -3,7 +3,9 @@
   "private": true,
   "description": "Crew Assigner: assign dining room crew from the daily schedule to stations (offline single-file app)",
   "scripts": {
-    "build": "node build.js"
+    "build": "node build.js",
+    "build:scheduler": "node scheduler/build.js",
+    "test:scheduler": "node --test scheduler/test/*.test.js"
   },
   "dependencies": {
     "pdfjs-dist": "^3.11.174",

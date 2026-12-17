@@ -206,10 +206,12 @@
     res.blocks.forEach(function (b) {
       var text = [b.title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ');
       var ranges = T.parseRanges(text, kind), name = T.stripTimes(b.title) || b.title, sheet = sheetLabel(b.sheet);
+      /* a header that does not name sea and port days holds for both */
+      var both = { sea: T.parseRanges(text, 'sea'), port: T.parseRanges(text, 'port') };
       var k = sheet + '|' + N.key(name), dutyId = dutyByKey[k];
       if (!dutyId) {
         var nd = newDuties.filter(function (x) { return x.key === k; })[0];
-        if (!nd) { nd = { key: k, id: rid('d'), name: name.toUpperCase() === name ? name : name.toUpperCase(), sheet: sheet, ranges: ranges }; newDuties.push(nd); }
+        if (!nd) { nd = { key: k, id: rid('d'), name: name.toUpperCase() === name ? name : name.toUpperCase(), sheet: sheet, ranges: ranges, both: both }; newDuties.push(nd); }
         dutyId = nd.id;
       }
       var g = { dutyId: dutyId, title: b.title, ranges: ranges, entries: [] };
@@ -226,11 +228,14 @@
   }
   /* decide: {scheduleName: crewId | 'new' | 'skip'} for every name that was not an exact or alias match */
   function applyImport(S, plan, decide) {
-    var order = dutyList(S).length;
-    plan.newDuties.forEach(function (nd) {
-      S.duties[nd.id] = { id: nd.id, name: nd.name, sheet: nd.sheet, ranges: { sea: [], port: [] }, target: { sea: 0, port: 0 }, order: order++, half: 0 };
-      S.duties[nd.id].ranges[plan.kind] = nd.ranges;
+    /* new duties go in the file's order: right after the duty listed before them there */
+    var prev = -1;
+    plan.groups.forEach(function (g, i) {
+      var nd = plan.newDuties.filter(function (x) { return x.id === g.dutyId; })[0];
+      if (nd && !S.duties[nd.id]) S.duties[nd.id] = { id: nd.id, name: nd.name, sheet: nd.sheet, ranges: { sea: nd.both.sea, port: nd.both.port }, target: { sea: 0, port: 0 }, order: prev + (i + 1) / 1000, half: 0 };
+      if (S.duties[g.dutyId]) prev = S.duties[g.dutyId].order;
     });
+    dutyList(S).forEach(function (d, k) { d.order = k; });
     plan.groups.forEach(function (g) { var d = S.duties[g.dutyId]; if (d && !d.ranges[plan.kind].length && g.ranges.length) d.ranges[plan.kind] = g.ranges; });
     var idOf = {};
     Object.keys(plan.names).forEach(function (nm) {

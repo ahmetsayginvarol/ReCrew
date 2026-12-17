@@ -2,3 +2,5 @@ node_modules/
 test/fixtures/
 test/shots/
 *.log
+scheduler/test/fixtures/
+scheduler/test/shots/
