@@ -241,6 +241,67 @@
     return out;
   }
 
+  /* ---- a person's record: every planned day, with duties, hours and day off ---- */
+  function minutesOn(S, crewId, iso) {
+    var dn = T.dayNum(iso), lo = dn * 1440, hi = lo + 1440;
+    return workOf(S, crewId, dn, dn).reduce(function (m, x) { return m + Math.max(0, Math.min(x.b, hi) - Math.max(x.a, lo)); }, 0);
+  }
+  function crewHistory(S, crewId) {
+    var p = S.crew[crewId], out = [], off = {};
+    ((p && p.daysOff) || []).forEach(function (d) { off[d] = 1; });
+    var isos = Object.keys(S.days).concat(Object.keys(off)).filter(function (d, i, a) { return a.indexOf(d) === i; }).sort().reverse();
+    isos.forEach(function (iso) {
+      var day = S.days[iso], items = [];
+      if (day) day.assigns.forEach(function (a) { if (a.crew === crewId) items.push({ duty: a.duty, name: S.duties[a.duty] ? S.duties[a.duty].name : '(deleted duty)', ranges: a.ranges, lead: a.lead, note: a.note }); });
+      var places = [];
+      if (day && day.stations) Object.keys(day.stations).forEach(function (did) { if (!S.duties[did]) return; var c = chart(S, iso, did); if (c.placed[crewId]) places.push({ duty: did, labels: c.placed[crewId] }); });
+      items.sort(function (x, y) { return (x.ranges[0] ? x.ranges[0][0] : 0) - (y.ranges[0] ? y.ranges[0][0] : 0); });
+      var dinner = !!day && items.length > 0 && worksDinner(S, crewId, iso);
+      if (!items.length && !off[iso]) return;
+      out.push({ iso: iso, kind: day ? day.kind : '', port: day ? day.port : '', items: items, places: places, dinner: dinner, off: !!off[iso], minutes: day && items.length ? minutesOn(S, crewId, iso) : 0 });
+    });
+    return out;
+  }
+  /* hours over the 7 and 30 days up to iso, and since sign-on; days worked and off; duties by how often */
+  function crewTotals(S, crewId, iso) {
+    var h = crewHistory(S, crewId), p = S.crew[crewId] || {}, to = iso || T.today();
+    var t = { d7: 0, d30: 0, all: 0, days: 0, off: 0, byDuty: {}, from: to };
+    var f7 = T.addDays(to, -6), f30 = T.addDays(to, -29);
+    h.forEach(function (x) {
+      if (x.iso > to) return;
+      if (x.items.length) {
+        if (!p.signOn || x.iso >= p.signOn) { t.all += x.minutes; t.days++; }
+        if (x.iso >= f7) t.d7 += x.minutes;
+        if (x.iso >= f30) t.d30 += x.minutes;
+        x.items.forEach(function (i) { t.byDuty[i.name] = (t.byDuty[i.name] || 0) + 1; });
+      }
+      if (x.off) t.off++;
+      if (x.iso < t.from) t.from = x.iso;
+    });
+    return t;
+  }
+
+  /* ---- the whole day's board, emptied (the day itself, sea or port, stays) ---- */
+  function clearDay(S, iso) {
+    var day = S.days[iso]; if (!day) return 0;
+    var n = day.assigns.length;
+    day.assigns = []; day.stations = {}; day.dinner = {};
+    return n;
+  }
+  /* several people onto one duty: who joined, and who not and why */
+  function assignMany(S, iso, crewIds, dutyId) {
+    var day = S.days[iso], d = S.duties[dutyId], out = { added: [], skipped: [] };
+    if (!day || !d) return out;
+    crewIds.forEach(function (cid) {
+      var p = S.crew[cid], av = available(S, p, iso);
+      if (!av.ok) { out.skipped.push({ crew: cid, why: av.why }); return; }
+      if (day.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; })) { out.skipped.push({ crew: cid, why: 'already' }); return; }
+      if (!(d.ranges[day.kind] || []).length) { out.skipped.push({ crew: cid, why: 'notimes' }); return; }
+      addAssign(S, iso, cid, dutyId); out.added.push(cid);
+    });
+    return out;
+  }
+
   function when(abs) { var dn = Math.floor(abs / 1440); return T.dateText(T.isoOf(dn)) + ' ' + T.fmt(abs - dn * 1440); }
 
   /* ---- hard rules for one day: rest (MLC), availability, two places at once ---- */
@@ -509,7 +570,7 @@
   var api = { VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
-    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart };
+    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.model = api; }
 })(typeof window !== 'undefined' ? window : this);

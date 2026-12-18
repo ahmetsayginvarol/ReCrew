@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var T = RS.time, N = RS.names, MS = RS.master, M = RS.model, L = RS.layout, STORE = RS.store, DBF = RS.dbfile;
-  var S = null, ui = { tab: 'board', iso: T.today(), sel: null, search: '', onlyFree: true, view: 'timeline' }, undoStack = [], saveTimer = null;
+  var S = null, ui = { tab: 'board', iso: T.today(), sel: null, search: '', onlyFree: true, view: 'timeline', picks: [], multi: false }, undoStack = [], saveTimer = null;
   var COLORS = ['#0c7a8c', '#7c3aed', '#c2410c', '#15803d', '#be185d', '#1d4ed8', '#a16207', '#0f766e', '#9333ea', '#b91c1c', '#4d7c0f', '#475569'];
 
   function $(s, el) { return (el || document).querySelector(s); }
@@ -185,7 +185,7 @@
     $('#viewBar').hidden = false;
     $('#viewBar').innerHTML = (sd.length ? '<div class="seg"><button type="button" data-act="view" data-v="timeline" class="' + (ui.view === 'timeline' ? 'on' : '') + '">Timeline</button>' +
       sd.map(function (x) { var c = M.chart(S, ui.iso, x.id); return '<button type="button" data-act="view" data-v="' + x.id + '" class="' + (ui.view === x.id ? 'on' : '') + '">Stations · ' + esc(x.name) + (c.free.length ? ' <span class="tag warn">' + c.free.length + ' to place</span>' : '') + '</button>'; }).join('') + '</div>' : '') +
-      '<span class="spacer"></span><button type="button" class="sbtn" data-act="switchteam" title="Everyone on one shift goes to the other, and the other way round">⇄ Switch team</button>';
+      '<span class="spacer"></span><button type="button" class="sbtn" data-act="clearboard" title="Take everyone off this day">✕ Clear board</button><button type="button" class="sbtn" data-act="switchteam" title="Everyone on one shift goes to the other, and the other way round">⇄ Switch team</button>';
     var st = ui.view !== 'timeline';
     $('#dutyBar').hidden = st; $('#gantt').hidden = st; $('#stations').hidden = !st;
     if (st) renderStations(ui.view); else { renderDutyBar(); renderGantt(); }
@@ -223,9 +223,9 @@
       (others.length ? '<span class="spacer"></span>' + others.map(function (o) { return '<button type="button" class="sbtn" data-act="copyst" data-from="' + o.id + '">⧉ Copy stations from ' + esc(o.name) + '</button>'; }).join('') : '') + '</div>' +
       '<div class="free"><b>' + (c.free.length ? c.free.length + ' without a station' : '✓ Everyone has a station') + '</b>' +
       '<span class="muted" style="font-size:12px"> — drag a name onto a place, tap a name then a place, or pick from the lists. Names dropped from the left join ' + esc(x.name) + '.</span>' +
-      (c.free.length ? '<div class="schips">' + c.free.map(function (k) { return '<span class="schip' + (ui.sel === k ? ' sel' : '') + '" draggable="true" data-schip="' + k + '">' + esc(name(k)) + '</span>'; }).join('') + '</div>' : '') + '</div>' +
+      (c.free.length ? '<div class="schips">' + c.free.map(function (k) { return '<span class="schip' + (isPicked(k) ? ' sel' : '') + '" draggable="true" data-schip="' + k + '">' + esc(name(k)) + '</span>'; }).join('') + '</div>' : '') + '</div>' +
       '<table class="stc"><thead><tr><th>ST #</th><th>Tables</th><th colspan="2">' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted" style="font-weight:400">Leads show here (tick “Leads this group” on the Timeline)</span>') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
-    $('#dayArea').classList.toggle('target-hint', !!ui.sel);
+    $('#dayArea').classList.toggle('target-hint', picked().length > 0);
   }
   /* copy another duty's chart here (breakfast to lunch) */
   function copyStationsFrom(fromId) {
@@ -335,10 +335,69 @@
     list.sort(function (a, b) { return (crewStatus(a).ok ? 0 : 1) - (crewStatus(b).ok ? 0 : 1) || a.name.localeCompare(b.name); });
     $('#crewList').innerHTML = list.length ? list.map(function (p) {
       var st = crewStatus(p);
-      return '<div class="crew' + (st.ok ? '' : ' na') + (ui.sel === p.id ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '')) + '">' +
+      return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '')) + '">' +
         '<div class="nm">' + esc(p.name) + (p.position ? '<div class="pos">' + esc(p.position) + '</div>' : '') + '</div>' +
         (on[p.id] ? '<span class="tag ok">on</span>' : '') + (st.tag ? '<span class="tag ' + (st.ok ? 'warn' : 'bad') + '">' + esc(st.tag) + '</span>' : '') + '</div>';
     }).join('') : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches.' : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
+    renderPickBar();
+  }
+
+  /* ---- picking several people: Ctrl-click (or "Pick several"), Shift-click for a run; then a duty, a place,
+     or the bar's actions apply to all of them ---- */
+  function picked() { return ui.picks.length ? ui.picks.slice() : ui.sel ? [ui.sel] : []; }
+  function isPicked(cid) { return ui.picks.length ? ui.picks.indexOf(cid) >= 0 : ui.sel === cid; }
+  function clearPicks() { ui.picks = []; ui.sel = null; ui.anchor = null; }
+  function togglePick(cid, range, order) {
+    if (!ui.picks.length && ui.sel && ui.sel !== cid) ui.picks = [ui.sel];
+    ui.sel = null;
+    if (range && ui.anchor && order) {
+      var i = order.indexOf(ui.anchor), j = order.indexOf(cid);
+      if (i >= 0 && j >= 0) { order.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(function (k) { if (ui.picks.indexOf(k) < 0) ui.picks.push(k); }); ui.anchor = cid; return; }
+    }
+    var at = ui.picks.indexOf(cid);
+    if (at >= 0) ui.picks.splice(at, 1); else ui.picks.push(cid);
+    ui.anchor = cid;
+  }
+  function renderPickBar() {
+    var b = $('#pickBar'); if (!b) return;
+    var ps = picked(), d = day();
+    b.hidden = ps.length < 2 && !ui.multi;
+    if (b.hidden) return;
+    var onDay = d ? ps.filter(function (k) { return d.assigns.some(function (a) { return a.crew === k; }); }) : [];
+    var duties = d ? runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length; }) : [];
+    b.innerHTML = '<div><b>' + ps.length + ' picked</b> <span class="muted">' + (ps.length ? esc(ps.slice(0, 3).map(name).join('; ') + (ps.length > 3 ? ' …' : '')) : 'tap names to pick them') + '</span></div>' +
+      (ps.length ? '<div class="muted" style="font-size:12px">' + (ui.view === 'timeline' ? 'Tap a duty, drag them onto one, or:' : 'Tap a place: they fill it and the next free places.') + '</div>' +
+        '<div class="pickacts">' + (d ? '<select id="pickDuty" aria-label="Add the picked crew to a duty"><option value="">Add to a duty…</option>' + duties.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '</select>' : '') +
+        (onDay.length ? '<button type="button" class="sbtn danger" data-act="pickoff">Take ' + onDay.length + ' off the day</button>' : '') +
+        '<button type="button" class="sbtn" data-act="pickclear">Clear</button></div>' : '');
+  }
+  function assignPicked(dutyId) {
+    var ps = picked(), x = S.duties[dutyId], d = day(); if (!ps.length || !x || !d) return;
+    if (ps.length === 1) { assign(ps[0], dutyId); clearPicks(); render(); return; }
+    var res;
+    change(function () { res = M.assignMany(S, ui.iso, ps, dutyId); clearPicks(); });
+    var why = { already: 'already on it', notimes: 'no times on a ' + d.kind + ' day', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
+    toast(res.added.length + ' → ' + x.name + (res.skipped.length ? '. Not added: ' + res.skipped.map(function (k) { return name(k.crew) + ' (' + (why[k.why] || k.why) + ')'; }).join('; ') : '') + '.', res.skipped.length ? 8000 : 3500);
+  }
+  /* several picked onto the chart: this place, then the next open empty places in order */
+  function placeMany(slotKey, ids) {
+    var c = M.chart(S, ui.iso, ui.view), p = slotKey.split(':'), slots = [], started = false;
+    c.rows.forEach(function (r) { [0, 1].forEach(function (i) {
+      if (r.station.id === p[0] && i === +p[1]) started = true;
+      if (started && !r.closed && (!r.crew[i] || (r.station.id === p[0] && i === +p[1]))) slots.push(r.station.id + ':' + i);
+    }); });
+    var x = S.duties[ui.view], d = day(), skipped = [];
+    change(function () {
+      ids.forEach(function (cid) {
+        var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === ui.view; });
+        if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !(x.ranges[d.kind] || []).length)) { skipped.push(cid); return; }
+        var sl = slots.shift(); if (!sl) { skipped.push(cid); return; }
+        if (!on) M.addAssign(S, ui.iso, cid, ui.view);
+        var q = sl.split(':'); M.place(S, ui.iso, ui.view, q[0], +q[1], cid, true);
+      });
+      clearPicks();
+    });
+    toast((ids.length - skipped.length) + ' placed' + (skipped.length ? '; not placed: ' + skipped.map(name).join('; ') : '') + '.', skipped.length ? 7000 : 3000);
   }
 
   function runningDuties() {
@@ -395,10 +454,10 @@
         var dOn = M.worksDinner(S, r.cid, ui.iso);
         bars += '<div class="bar dinner' + (dOn ? '' : ' off') + '" data-dinner="' + r.cid + '" style="left:' + pct(din.from) + ';width:' + ((Math.min(din.to, S.settings.view.to) - din.from) / span() * 100) + '%" title="Dinner ' + T.fmt(din.from) + '-' + T.fmt(din.to) + ' (planned elsewhere; counts for rest). Click to switch for this day.">' + (dOn ? 'Dinner' : 'no dinner') + '</div>';
       }
-      html += '<div class="grow" data-row="' + r.cid + '"><div class="glabel" data-crewday="' + r.cid + '"><span class="nm">' + esc(name(r.cid)) + '</span>' + (bad[r.cid] ? '<span class="bad" title="Rule problems">' + bad[r.cid] + '</span>' : '') + '</div><div class="track">' + bars + '</div></div>';
+      html += '<div class="grow' + (ui.picks.indexOf(r.cid) >= 0 ? ' picked' : '') + '" data-row="' + r.cid + '"><div class="glabel" data-crewday="' + r.cid + '" title="Click: crew card · Ctrl+click: pick several"><span class="nm">' + esc(name(r.cid)) + '</span>' + (bad[r.cid] ? '<span class="bad" title="Rule problems">' + bad[r.cid] + '</span>' : '') + '</div><div class="track">' + bars + '</div></div>';
     });
     $('#gantt').innerHTML = '<div class="gaxis">' + axisHtml() + '</div>' + (html || '<p class="hint" style="padding:20px">Nobody on this day yet. Drag names from the left onto a duty above.</p>');
-    $('#dayArea').classList.toggle('target-hint', !!ui.sel);
+    $('#dayArea').classList.toggle('target-hint', picked().length > 0);
   }
   function name(cid) { return S.crew[cid] ? S.crew[cid].name : '(unknown)'; }
 
@@ -479,7 +538,7 @@
     $('#dlgForm').innerHTML = '<div class="dh">' + esc(title) + '</div><div class="db">' + body + '</div><div class="df">' +
       buttons.map(function (b) { return '<button type="button" class="sbtn' + (b.cls ? ' ' + b.cls : '') + '" data-dlg="' + b.id + '">' + esc(b.label) + '</button>'; }).join('') + '</div>';
     dlgHandler = onAct;
-    var d = $('#dlg'); if (!d.open) d.showModal();
+    var d = $('#dlg'); d.classList.remove('wide'); if (!d.open) d.showModal();
   }
   function closeDlg() { var d = $('#dlg'); if (d.open) d.close(); dlgHandler = null; }
 
@@ -510,7 +569,7 @@
           (ov.length ? ' <span class="tag warn" title="Overlaps ' + esc(ov.join(', ')) + '">overlaps</span>' : '') + '</button>';
       }).join('') : '<small>Every duty of this day is taken.</small>') + '</div><hr>' +
       (a ? '<button type="button" data-cx="edit" data-aid="' + a.id + '">Edit ' + esc(ax ? ax.name : 'duty') + '…</button>' : '') +
-      '<button type="button" data-cx="crewday" data-cid="' + cid + '">Day details…</button>' +
+      '<button type="button" data-cx="crewday" data-cid="' + cid + '">Crew card…</button>' +
       (a ? '<button type="button" data-cx="off" data-aid="' + a.id + '" class="danger">Take off ' + esc(ax ? ax.name : 'this duty') + '</button>' : '');
     var m = $('#ctx');
     if (!m) { m = document.createElement('div'); m.id = 'ctx'; m.className = 'ctx'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
@@ -531,17 +590,18 @@
     var k = t.getAttribute('data-cx'); closeCtx();
     if (k === 'add') return addSecond(t.getAttribute('data-cid'), t.getAttribute('data-did'));
     if (k === 'edit') return openAssign(t.getAttribute('data-aid'));
-    if (k === 'crewday') return openCrewDay(t.getAttribute('data-cid'));
+    if (k === 'crewday') return openCard(t.getAttribute('data-cid'), 'day');
     if (k === 'off') { var aid = t.getAttribute('data-aid'); change(function () { var dd = day(); dd.assigns = dd.assigns.filter(function (x) { return x.id !== aid; }); }); }
   }
   function onContext(e) {
     if (!day() || ui.tab !== 'board') return;
-    var t = e.target.closest('.bar[data-a], .grow[data-row], [data-schip], td.sl.filled');
+    var t = e.target.closest('.bar[data-a], .grow[data-row], [data-schip], td.sl.filled, #crewList .crew[data-crew]');
     if (!t) { closeCtx(); return; }
     var cid = null, aid = null;
     if (t.hasAttribute('data-a')) { aid = t.getAttribute('data-a'); var a = findAssign(aid); cid = a && a.crew; }
     else if (t.hasAttribute('data-row')) cid = t.getAttribute('data-row');
     else if (t.hasAttribute('data-schip')) cid = t.getAttribute('data-schip');
+    else if (t.hasAttribute('data-crew')) cid = t.getAttribute('data-crew');
     else { var sel = t.querySelector('select'); cid = sel && sel.value.replace(/^\+/, ''); }
     if (!cid) return;
     if (!aid && ui.view !== 'timeline') { var on = day().assigns.filter(function (x) { return x.crew === cid && x.duty === ui.view; })[0]; aid = on && on.id; }
@@ -572,30 +632,118 @@
       });
   }
 
-  function openCrewDay(cid) {
+  /* ---- Clear board: everyone off the day; the day (sea or port, port name) stays ---- */
+  function clearBoard() {
+    var d = day(); if (!d) return;
+    var people = {}; d.assigns.forEach(function (a) { people[a.crew] = 1; });
+    var n = Object.keys(people).length;
+    if (!d.assigns.length) { toast('The board is already empty.'); return; }
+    dialog('Clear the board of ' + T.dateText(ui.iso, true) + '?', '<p style="margin-top:0">This takes <b>' + n + ' people</b> (' + d.assigns.length + ' duty assignment' + (d.assigns.length === 1 ? '' : 's') + ') off the day, with the station charts and dinner changes. The day stays a ' + d.kind + ' day' + (d.port ? ' in ' + esc(d.port) : '') + '.</p><p class="muted">Undo brings it all back.</p>',
+      [{ id: 'cancel', label: 'Cancel' }, { id: 'go', label: 'Clear the board', cls: 'danger' }],
+      function (act) { if (act !== 'go') { if (act === 'cancel') closeDlg(); return; } closeDlg(); change(function () { M.clearDay(S, ui.iso); clearPicks(); }); toast('Board cleared. Undo brings it back.', 5000); });
+  }
+
+  /* ---- the crew card: profile, this day, and the record of days and hours ---- */
+  var PROFILE = [['name', 'Name (Surname, Given names)'], ['empNo', 'Crew / employee number'], ['position', 'Position'], ['department', 'Department'], ['nationality', 'Nationality'], ['cabin', 'Cabin'], ['signOn', 'Sign-on date', 'date'], ['signOff', 'Sign-off date', 'date']];
+  function hoursChart(cid, to) {
+    var n = 28, W = 900, H = 150, top = 16, base = 124, bw = 18, step = W / n, days = [];
+    for (var i = n - 1; i >= 0; i--) { var iso = T.addDays(to, -i), dd = S.days[iso], on = dd && dd.assigns.some(function (a) { return a.crew === cid; }); days.push({ iso: iso, m: on ? M.minutesOn(S, cid, iso) : 0, on: on, off: ((S.crew[cid].daysOff || []).indexOf(iso) >= 0) }); }
+    var max = Math.max(12 * 60, Math.max.apply(null, days.map(function (x) { return x.m; })));
+    var y = function (m) { return base - (base - top) * m / max; };
+    var g = '<line x1="0" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="#c9d2db" stroke-width="1"/>' +
+      '<line x1="0" x2="' + W + '" y1="' + y(max) + '" y2="' + y(max) + '" stroke="#eef1f4" stroke-width="1"/><text x="0" y="' + (y(max) - 4) + '" font-size="12" fill="#667382">' + T.hoursText(max) + '</text>';
+    days.forEach(function (x, k) {
+      var cx = k * step + step / 2, bx = cx - bw / 2, tip = T.dateText(x.iso, true) + ': ' + (x.on ? T.hoursText(x.m) + ' of work' : x.off ? 'day off' : 'not planned');
+      if (x.on && x.m > 0) {
+        var ty = y(x.m), r = Math.min(4, (base - ty) / 2);
+        g += '<path d="M' + bx + ' ' + base + 'V' + (ty + r) + 'Q' + bx + ' ' + ty + ' ' + (bx + r) + ' ' + ty + 'H' + (bx + bw - r) + 'Q' + (bx + bw) + ' ' + ty + ' ' + (bx + bw) + ' ' + (ty + r) + 'V' + base + 'Z" fill="' + (x.iso === to ? '#0a5f6d' : '#0c7a8c') + '"/>';
+      } else if (x.off) g += '<text x="' + cx + '" y="' + (base - 5) + '" font-size="11" text-anchor="middle" fill="#667382">off</text>';
+      if (k % 7 === 0 || x.iso === to) g += '<text x="' + (k === 0 ? k * step : k === n - 1 ? W : cx) + '" y="' + (base + 16) + '" font-size="12" text-anchor="' + (k === 0 ? 'start' : k === n - 1 ? 'end' : 'middle') + '" fill="' + (x.iso === to ? '#16202b' : '#667382') + '">' + esc(T.dateText(x.iso)) + '</text>';
+      g += '<rect x="' + (k * step) + '" y="0" width="' + step + '" height="' + H + '" fill="transparent" data-tip="' + esc(tip) + '"><title>' + esc(tip) + '</title></rect>';
+    });
+    return '<svg class="hchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Hours of work a day, the 28 days to ' + esc(T.dateText(to, true)) + '">' + g + '</svg>';
+  }
+  function openCard(cid, tab) {
     var p = S.crew[cid], d = day(); if (!p) return;
-    var off = (p.daysOff || []).indexOf(ui.iso) >= 0, dn = d.dinner && d.dinner[cid] !== undefined ? (d.dinner[cid] ? 'yes' : 'no') : 'default';
-    dialog(p.name, '<p class="muted" style="margin:0 0 6px">' + esc([p.position, p.department, p.signOn ? 'on ' + T.dateText(p.signOn, true) : '', p.signOff ? 'off ' + T.dateText(p.signOff, true) : ''].filter(Boolean).join(' · ')) + '</p>' +
-      '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
-      '<select id="cdDin"><option value="default"' + (dn === 'default' ? ' selected' : '') + '>As usual for this person (' + (p.dinner === false ? 'no dinner' : 'works dinner') + ')</option><option value="yes"' + (dn === 'yes' ? ' selected' : '') + '>Works dinner</option><option value="no"' + (dn === 'no' ? ' selected' : '') + '>No dinner</option></select>' +
-      '<label class="f"><input type="checkbox" id="cdOff"' + (off ? ' checked' : '') + '> Day off on ' + esc(T.dateText(ui.iso)) + '</label>' +
-      '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length && !d.assigns.some(function (a) { return a.crew === cid && a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(x.ranges[d.kind])) + '</option>'; }).join('') + '</select>' +
-      '<label class="f">Notes</label><textarea id="cdNotes">' + esc(p.notes || '') + '</textarea>',
-      [{ id: 'rm', label: 'Take off this day', cls: 'danger' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Save', cls: 'primary' }],
+    var to = d ? ui.iso : T.today(), tot = M.crewTotals(S, cid, to), hist = M.crewHistory(S, cid);
+    var own = p.own || {}, offs = (p.daysOff || []).slice().sort();
+    tab = tab === 'day' && !d ? 'profile' : (tab || 'profile');
+    var st = M.available(S, p, to), stTag = p.active === false ? '<span class="tag bad">left the list</span>' : !st.ok ? '<span class="tag bad">' + esc({ dayoff: 'day off', notyet: 'not on board yet', signedoff: 'signed off' }[st.why] || st.why) + '</span>' : '<span class="tag ok">on board</span>';
+    var head = '<div class="cardhead"><div><div class="muted" style="font-size:12.5px">' + esc([p.position, p.department, p.nationality].filter(Boolean).join(' · ') || 'No details yet') + '</div></div><div>' + stTag + (!p.fromList ? ' <span class="tag warn">not on the master list</span>' : '') + '</div></div>' +
+      '<div class="seg cardtabs">' + [['day', 'This day', !!d], ['profile', 'Profile', true], ['history', 'Work & hours', true]].filter(function (x) { return x[2]; }).map(function (x) { return '<button type="button" data-dlg="tab:' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    /* this day */
+    var dayHtml = '';
+    if (d) {
+      var mine = d.assigns.filter(function (a) { return a.crew === cid; });
+      var off = offs.indexOf(ui.iso) >= 0, dn = d.dinner && d.dinner[cid] !== undefined ? (d.dinner[cid] ? 'yes' : 'no') : 'default';
+      dayHtml = '<h3 class="ch">' + esc(T.dateText(ui.iso, true)) + ' · ' + (d.kind === 'port' ? 'port day' : 'sea day') + '</h3>' +
+        (mine.length ? '<div class="list">' + mine.map(function (a) { return '<div><span class="sw" style="background:' + color(a.duty) + ';display:inline-block;margin-right:6px"></span><b>' + esc(S.duties[a.duty] ? S.duties[a.duty].name : '') + '</b> ' + esc(T.rangesText(a.ranges)) + (a.lead ? ' <span class="tag">lead</span>' : '') + (a.note ? ' <span class="muted">' + esc(a.note) + '</span>' : '') + ' <button type="button" class="link" data-dlg="edit:' + a.id + '">edit</button></div>'; }).join('') + '</div>' : '<p class="muted">No duty on this day.</p>') +
+        '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length && !mine.some(function (a) { return a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(x.ranges[d.kind])) + '</option>'; }).join('') + '</select>' +
+        '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
+        '<select id="cdDin"><option value="default"' + (dn === 'default' ? ' selected' : '') + '>As usual for this person (' + (p.dinner === false ? 'no dinner' : 'works dinner') + ')</option><option value="yes"' + (dn === 'yes' ? ' selected' : '') + '>Works dinner</option><option value="no"' + (dn === 'no' ? ' selected' : '') + '>No dinner</option></select>' +
+        '<label class="f"><input type="checkbox" id="cdOff"' + (off ? ' checked' : '') + '> Day off on ' + esc(T.dateText(ui.iso)) + '</label>';
+    }
+    /* profile */
+    var profHtml = '<div class="two">' + PROFILE.map(function (f) {
+      return '<div><label class="f" for="cp_' + f[0] + '">' + f[1] + (own[f[0]] ? ' <span class="tag" title="Edited here: the master list does not change it">✎ kept</span>' : '') + '</label><input type="' + (f[2] || 'text') + '" id="cp_' + f[0] + '" value="' + esc(p[f[0]] || '') + '"></div>';
+    }).join('') + '</div>' +
+      '<label class="f"><input type="checkbox" id="cpDin"' + (p.dinner === false ? '' : ' checked') + '> Works dinner as usual (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
+      '<label class="f">Days off</label><div class="chips" id="cpOffs">' + offs.map(function (x) { return '<span class="chip">' + esc(T.dateText(x, true)) + '<button type="button" data-dlg="rmoff:' + x + '" aria-label="Remove">×</button></span>'; }).join('') +
+      '<input type="date" id="cpAddOff" title="Add a day off" style="height:28px;border:1px solid var(--line);border-radius:6px"></div>' +
+      '<label class="f" for="cpNotes">Notes</label><textarea id="cpNotes" rows="3">' + esc(p.notes || '') + '</textarea>' +
+      ((p.aliases || []).length ? '<p class="muted" style="font-size:12px">Other spellings known: ' + esc(p.aliases.join(' / ')) + '</p>' : '') +
+      (p.fromList ? '<p class="muted" style="font-size:12px">Name, number, position and dates come from the master list. What you change here is kept when the list is imported again' + (Object.keys(own).length ? ' · <button type="button" class="link" data-dlg="unown">let the list update ' + Object.keys(own).length + ' edited field' + (Object.keys(own).length > 1 ? 's' : '') + ' again</button>' : '') + '.</p>' : '');
+    /* work & hours */
+    var top = Object.keys(tot.byDuty).sort(function (a, b) { return tot.byDuty[b] - tot.byDuty[a]; });
+    var histHtml = '<div class="tiles">' +
+      [['Last 7 days', T.hoursText(tot.d7), 'to ' + T.dateText(to)], ['Last 30 days', T.hoursText(tot.d30), 'to ' + T.dateText(to)], ['Days worked', String(tot.days), p.signOn ? 'since sign-on ' + T.dateText(p.signOn) : 'all planned days'], ['Days off', String(tot.off), 'recorded']]
+        .map(function (x) { return '<div class="tile"><div class="tl">' + x[0] + '</div><div class="tv">' + esc(x[1]) + '</div><div class="ts">' + esc(x[2]) + '</div></div>'; }).join('') + '</div>' +
+      '<div class="ch">Hours of work a day <span class="muted">(dinner included)</span></div>' + hoursChart(cid, to) +
+      (top.length ? '<div class="ch">Duties</div><div class="chips">' + top.map(function (k) { return '<span class="chip">' + esc(k) + ' · ' + tot.byDuty[k] + '</span>'; }).join('') + '</div>' : '') +
+      '<div class="ch">Day by day</div>' + (hist.length ? '<table class="grid hist"><thead><tr><th>Day</th><th>Duties</th><th>Hours</th></tr></thead><tbody>' + hist.map(function (h) {
+        return '<tr' + (h.iso === ui.iso ? ' class="now"' : '') + '><td><button type="button" class="link" data-dlg="go:' + h.iso + '">' + esc(T.dateText(h.iso, true)) + '</button><div class="muted" style="font-size:11.5px">' + (h.kind ? (h.kind === 'port' ? 'Port' : 'Sea') + (h.port ? ' · ' + esc(h.port) : '') : '') + '</div></td>' +
+          '<td>' + (h.items.map(function (i) { return '<div><b>' + esc(i.name) + '</b> ' + esc(T.rangesText(i.ranges)) + (i.lead ? ' <span class="tag">lead</span>' : '') + (i.note ? ' <span class="muted">' + esc(i.note) + '</span>' : '') + '</div>'; }).join('') +
+            h.places.map(function (x) { return '<div class="muted" style="font-size:12px">Station ' + esc(x.labels.join(', ')) + '</div>'; }).join('') + (h.dinner ? '<div class="muted" style="font-size:12px">Dinner</div>' : '') + (h.off ? '<span class="tag warn">day off</span>' : '')) + '</td>' +
+          '<td style="white-space:nowrap">' + (h.items.length ? T.hoursText(h.minutes) : '') + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<p class="muted">No planned days yet.</p>');
+    var panels = (d ? '<div class="cpanel" data-panel="day"' + (tab === 'day' ? '' : ' hidden') + '>' + dayHtml + '</div>' : '') +
+      '<div class="cpanel" data-panel="profile"' + (tab === 'profile' ? '' : ' hidden') + '>' + profHtml + '</div>' +
+      '<div class="cpanel" data-panel="history"' + (tab === 'history' ? '' : ' hidden') + '>' + histHtml + '</div>';
+    var offList = offs.slice();
+    dialog(p.name, head + panels, (d && d.assigns.some(function (a) { return a.crew === cid; }) ? [{ id: 'rm', label: 'Take off this day', cls: 'danger' }] : []).concat([{ id: 'cancel', label: 'Close' }, { id: 'ok', label: 'Save', cls: 'primary' }]),
       function (act) {
         if (act === 'cancel') return closeDlg();
+        if (act.indexOf('tab:') === 0) { var tb = act.slice(4); $$('#dlg [data-panel]').forEach(function (x) { x.hidden = x.getAttribute('data-panel') !== tb; }); $$('#dlg .cardtabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-dlg') === act); }); return; }
+        if (act.indexOf('go:') === 0) { closeDlg(); ui.iso = act.slice(3); ui.tab = 'board'; render(); return; }
+        if (act.indexOf('edit:') === 0) { closeDlg(); return openAssign(act.slice(5)); }
+        if (act.indexOf('rmoff:') === 0) { var x0 = act.slice(6); offList = offList.filter(function (x) { return x !== x0; }); var chip = $$('#cpOffs .chip').filter(function (c) { return c.querySelector('[data-dlg="' + act + '"]'); })[0]; if (chip) chip.remove(); return; }
+        if (act === 'unown') { closeDlg(); change(function () { delete S.crew[cid].own; }); toast('The next master list import updates ' + name(cid) + ' again.'); return; }
         if (act === 'rm') { closeDlg(); change(function () { var dd = day(); dd.assigns = dd.assigns.filter(function (x) { return x.crew !== cid; }); }); return; }
-        var din = $('#cdDin').value, offv = $('#cdOff').checked, notes = $('#cdNotes').value, add = $('#cdAdd').value;
+        if (act !== 'ok') return;
+        var vals = {}; PROFILE.forEach(function (f) { vals[f[0]] = $('#cp_' + f[0]).value.trim(); });
+        if (!vals.name) { toast('A name is needed.'); return; }
+        if ((vals.signOn && !T.isIso(vals.signOn)) || (vals.signOff && !T.isIso(vals.signOff))) { toast('Dates as day/month/year, please.'); return; }
+        var addOff = $('#cpAddOff').value, notes = $('#cpNotes').value, dinner = $('#cpDin').checked;
+        var din = $('#cdDin') ? $('#cdDin').value : null, offToday = $('#cdOff') ? $('#cdOff').checked : null, add = $('#cdAdd') ? $('#cdAdd').value : '';
         closeDlg();
         change(function () {
-          var q = S.crew[cid], dd = day();
-          dd.dinner = dd.dinner || {};
-          if (din === 'default') delete dd.dinner[cid]; else dd.dinner[cid] = din === 'yes';
-          q.daysOff = (q.daysOff || []).filter(function (x) { return x !== ui.iso; }); if (offv) q.daysOff.push(ui.iso);
-          q.notes = notes;
+          var q = S.crew[cid];
+          PROFILE.forEach(function (f) {
+            var k = f[0], v = k === 'name' ? N.display(vals.name) : vals[k];
+            if ((q[k] || '') === v) return;
+            if (k === 'name') { var ok = N.key(q.name); if (N.key(v) !== ok) q.aliases = (q.aliases || []).concat([ok]).filter(function (z, i, a) { return a.indexOf(z) === i; }); }
+            q[k] = v;
+            if (q.fromList) { q.own = q.own || {}; q.own[k] = true; }
+          });
+          q.dinner = dinner; q.notes = notes;
+          var ol = offList.slice(); if (addOff && T.isIso(addOff) && ol.indexOf(addOff) < 0) ol.push(addOff);
+          if (offToday !== null) { ol = ol.filter(function (x) { return x !== ui.iso; }); if (offToday) ol.push(ui.iso); }
+          q.daysOff = ol.sort();
+          if (din !== null) { var dd = day(); dd.dinner = dd.dinner || {}; if (din === 'default') delete dd.dinner[cid]; else dd.dinner[cid] = din === 'yes'; }
         });
-        if (add) addSecond(cid, add);
+        if (add) addSecond(cid, add); else toast('Saved.');
       });
+    $('#dlg').classList.add('wide');
   }
 
   function openDayInfo() {
@@ -833,7 +981,7 @@
       '<table class="grid"><thead><tr><th>Name</th><th>Position</th><th>No.</th><th>Sign on</th><th>Sign off</th><th>Dinner</th><th>Days off</th><th>Notes</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
         var st = p.active === false ? '<span class="tag bad">left</span>' : !p.fromList ? '<span class="tag warn">not on list</span>' : '';
-        return '<tr data-crew="' + p.id + '"><td><b>' + esc(p.name) + '</b> ' + st + ((p.aliases || []).length ? '<br><span class="muted" style="font-size:11.5px" title="' + esc(p.aliases.join(' / ')) + '">' + p.aliases.length + ' other spelling' + (p.aliases.length > 1 ? 's' : '') + ' known</span>' : '') + '</td>' +
+        return '<tr data-crew="' + p.id + '"><td><button type="button" class="link name" data-card="' + p.id + '" title="Open the crew card">' + esc(p.name) + '</button> ' + st + ((p.aliases || []).length ? '<br><span class="muted" style="font-size:11.5px" title="' + esc(p.aliases.join(' / ')) + '">' + p.aliases.length + ' other spelling' + (p.aliases.length > 1 ? 's' : '') + ' known</span>' : '') + '</td>' +
           '<td>' + esc(p.position || '') + '<br><span class="muted" style="font-size:11.5px">' + esc(p.department || '') + '</span></td><td>' + esc(p.empNo || '') + '</td>' +
           '<td>' + (p.signOn ? esc(T.dateText(p.signOn, true)) : '') + '</td><td>' + (p.signOff ? esc(T.dateText(p.signOff, true)) : '') + '</td>' +
           '<td><input type="checkbox" data-din="' + p.id + '"' + (p.dinner === false ? '' : ' checked') + ' title="Works dinner as usual (counts for rest)"></td>' +
@@ -927,7 +1075,7 @@
 
   /* ---------------- events ---------------- */
   function onClick(e) {
-    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel]');
+    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel],[data-card]');
     if (!t) { $('#menu').classList.remove('open'); return; }
     if (t.hasAttribute('data-dlg')) { if (dlgHandler) dlgHandler(t.getAttribute('data-dlg')); return; }
     if (t.hasAttribute('data-tab')) { ui.tab = t.getAttribute('data-tab'); render(); return; }
@@ -938,6 +1086,13 @@
     if (act === 'dayinfo') { if (day()) openDayInfo(); else { ui.tab = 'board'; render(); } return; }
     if (act === 'undo') return undo();
     if (act === 'db') return dbClick();
+    if (act === 'clearboard') return clearBoard();
+    if (act === 'pickclear') { clearPicks(); render(); return; }
+    if (act === 'pickoff') {
+      var po = picked(), dd0 = day(), n0 = 0;
+      change(function () { dd0.assigns = dd0.assigns.filter(function (a) { if (po.indexOf(a.crew) >= 0) { n0++; return false; } return true; }); clearPicks(); });
+      toast(n0 + ' duty assignment' + (n0 === 1 ? '' : 's') + ' taken off. Undo puts them back.'); return;
+    }
     if (act === 'print') return doPrint();
     if (act === 'pdf') return doPdf();
     if (act === 'excel') return doExcel();
@@ -965,7 +1120,12 @@
       var cid = t.getAttribute('data-dinner');
       change(function () { var d = day(); d.dinner = d.dinner || {}; d.dinner[cid] = !M.worksDinner(S, cid, ui.iso); }); return;
     }
-    if (t.hasAttribute('data-crewday')) return openCrewDay(t.getAttribute('data-crewday'));
+    if (t.hasAttribute('data-card')) return openCard(t.getAttribute('data-card'), 'profile');
+    if (t.hasAttribute('data-crewday')) {
+      var cd = t.getAttribute('data-crewday');
+      if (e.ctrlKey || e.metaKey || e.shiftKey || ui.multi) { togglePick(cd, e.shiftKey, $$('#gantt .grow[data-row]').map(function (r) { return r.getAttribute('data-row'); })); renderBoard(); return; }
+      return openCard(cd, 'day');
+    }
     if (t.hasAttribute('data-rmoff')) { var c1 = t.getAttribute('data-rmoff'), dd = t.getAttribute('data-d'); change(function () { S.crew[c1].daysOff = S.crew[c1].daysOff.filter(function (x) { return x !== dd; }); }); return; }
     if (t.hasAttribute('data-delcrew')) { var c2 = t.getAttribute('data-delcrew'); if (Object.keys(S.days).some(function (k) { return S.days[k].assigns.some(function (a) { return a.crew === c2; }); })) { toast('This person is on a planned day. Take them off first.'); return; } change(function () { delete S.crew[c2]; }); return; }
     if (t.hasAttribute('data-mv')) {
@@ -979,14 +1139,27 @@
     }
     if (t.hasAttribute('data-crew') && t.classList.contains('crew')) {
       if (t.classList.contains('na')) { toast(name(t.getAttribute('data-crew')) + ' is not available on this day.'); return; }
-      ui.sel = ui.sel === t.getAttribute('data-crew') ? null : t.getAttribute('data-crew');
-      renderCrewList(); $('#dayArea').classList.toggle('target-hint', !!ui.sel);
-      if (ui.sel) toast('Now tap ' + (ui.view === 'timeline' ? 'a duty' : 'a place') + ' for ' + name(ui.sel) + '.', 2000);
+      var ck = t.getAttribute('data-crew'), several = e.ctrlKey || e.metaKey || e.shiftKey || ui.multi;
+      if (several) {
+        togglePick(ck, e.shiftKey, $$('#crewList .crew:not(.na)').map(function (r) { return r.getAttribute('data-crew'); }));
+      } else { ui.picks = []; ui.sel = ui.sel === ck ? null : ck; ui.anchor = ck; }
+      renderCrewList(); if (ui.view !== 'timeline') renderStations(ui.view); else renderGantt();
+      $('#dayArea').classList.toggle('target-hint', picked().length > 0);
+      if (picked().length === 1 && !several) toast('Now tap ' + (ui.view === 'timeline' ? 'a duty' : 'a place') + ' for ' + name(picked()[0]) + '. Ctrl+click to pick several.', 2200);
       return;
     }
-    if (t.hasAttribute('data-duty')) { if (ui.sel) assign(ui.sel, t.getAttribute('data-duty')); return; }
-    if (t.hasAttribute('data-schip')) { var k = t.getAttribute('data-schip'); ui.sel = ui.sel === k ? null : k; renderStations(ui.view); renderCrewList(); if (ui.sel) toast('Now tap a place for ' + name(k) + '.', 2000); return; }
-    if (t.hasAttribute('data-sdrop')) { if (ui.sel) { e.preventDefault(); placeAt(t.getAttribute('data-sdrop'), ui.sel); } return; }
+    if (t.hasAttribute('data-duty')) { if (picked().length) assignPicked(t.getAttribute('data-duty')); return; }
+    if (t.hasAttribute('data-schip')) {
+      var k = t.getAttribute('data-schip');
+      if (e.ctrlKey || e.metaKey || e.shiftKey || ui.multi) togglePick(k, e.shiftKey, $$('#stations [data-schip]').map(function (r) { return r.getAttribute('data-schip'); }));
+      else { ui.picks = []; ui.sel = ui.sel === k ? null : k; }
+      renderStations(ui.view); renderCrewList(); if (picked().length === 1) toast('Now tap a place for ' + name(picked()[0]) + '.', 2000); return;
+    }
+    if (t.hasAttribute('data-sdrop')) {
+      var pk = picked(); if (!pk.length) return; e.preventDefault();
+      if (pk.length > 1) placeMany(t.getAttribute('data-sdrop'), pk); else { placeAt(t.getAttribute('data-sdrop'), pk[0]); ui.picks = []; }
+      return;
+    }
     if (t.hasAttribute('data-smv')) {
       var si = +t.getAttribute('data-smv'), sd2 = +t.getAttribute('data-dir');
       change(function () { var l = S.stations, tmp = l[si]; l[si] = l[si + sd2]; l[si + sd2] = tmp; }); return;
@@ -1001,6 +1174,8 @@
     var t = e.target;
     if (t.id === 'dayPick') { if (T.isIso(t.value)) { ui.iso = t.value; render(); } return; }
     if (t.id === 'onlyFree') { ui.onlyFree = t.checked; renderCrewList(); return; }
+    if (t.id === 'pickMulti') { ui.multi = t.checked; if (!t.checked && ui.picks.length < 2) clearPicks(); renderCrewList(); return; }
+    if (t.id === 'pickDuty') { if (t.value) assignPicked(t.value); return; }
     if (t.id === 'showGone') { ui.showGone = t.checked; renderRoster(); return; }
     if (t.id === 'fileSched' && t.files[0]) return importSchedule(t.files[0]);
     if (t.id === 'fileMaster' && t.files[0]) return importMaster(t.files[0]);
@@ -1039,15 +1214,18 @@
   function onDragStart(e) {
     var s = e.target.closest && e.target.closest('[data-schip]');
     if (s) { e.dataTransfer.setData('text/plain', s.getAttribute('data-schip')); e.dataTransfer.effectAllowed = 'copy'; return; }
-    var c = e.target.closest && e.target.closest('.crew'); if (!c || c.classList.contains('na')) return; e.dataTransfer.setData('text/plain', c.getAttribute('data-crew')); e.dataTransfer.effectAllowed = 'copy';
+    var c = e.target.closest && e.target.closest('.crew'); if (!c || c.classList.contains('na')) return;
+    var cid0 = c.getAttribute('data-crew'), many = ui.picks.length > 1 && ui.picks.indexOf(cid0) >= 0;
+    e.dataTransfer.setData('text/plain', many ? ui.picks.join(',') : cid0); e.dataTransfer.effectAllowed = 'copy';
   }
   function dropAt(e) { return e.target.closest && e.target.closest('[data-drop],[data-sdrop]'); }
   function onDragOver(e) { var l = dropAt(e); if (!l) return; e.preventDefault(); $$('.drop').forEach(function (x) { if (x !== l) x.classList.remove('drop'); }); l.classList.add('drop'); }
   function onDragLeave(e) { var l = dropAt(e); if (l && !l.contains(e.relatedTarget)) l.classList.remove('drop'); }
   function onDrop(e) {
     var l = dropAt(e); if (!l) return; e.preventDefault(); l.classList.remove('drop');
-    var cid = e.dataTransfer.getData('text/plain'); if (!cid || !S.crew[cid]) return;
-    if (l.hasAttribute('data-sdrop')) placeAt(l.getAttribute('data-sdrop'), cid); else assign(cid, l.getAttribute('data-duty'));
+    var ids = (e.dataTransfer.getData('text/plain') || '').split(',').filter(function (k) { return S.crew[k]; }); if (!ids.length) return;
+    if (ids.length > 1) { ui.picks = ids; if (l.hasAttribute('data-sdrop')) placeMany(l.getAttribute('data-sdrop'), ids); else assignPicked(l.getAttribute('data-duty')); return; }
+    if (l.hasAttribute('data-sdrop')) placeAt(l.getAttribute('data-sdrop'), ids[0]); else assign(ids[0], l.getAttribute('data-duty'));
   }
 
   function backup() {
@@ -1089,6 +1267,7 @@
       if (!S.days[ui.iso] && planned.length) { var after = planned.filter(function (k) { return k >= ui.iso; }); ui.iso = after[0] || planned[planned.length - 1]; }
       document.addEventListener('click', function (e) { var c = e.target.closest('[data-cx]'); if (c) return onCtxClick(c); if (!e.target.closest('#ctx')) closeCtx(); onClick(e); });
       document.addEventListener('contextmenu', onContext);
+      document.addEventListener('dblclick', function (e) { var c = e.target.closest('#crewList .crew[data-crew]'); if (c) { clearPicks(); openCard(c.getAttribute('data-crew'), day() ? 'day' : 'profile'); } });
       window.addEventListener('scroll', closeCtx, true); window.addEventListener('resize', closeCtx);
       document.addEventListener('change', onChange);
       document.addEventListener('input', onInput);
@@ -1105,7 +1284,7 @@
       $('#dlgForm').addEventListener('submit', function (e) { e.preventDefault(); if (dlgHandler) dlgHandler('ok'); });   /* Enter in a field */
       document.addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
-        if (e.key === 'Escape') closeCtx();
+        if (e.key === 'Escape') { closeCtx(); if (picked().length && !$('#dlg').open) { clearPicks(); render(); } }
       });
       render();
       /* where the data is saved from now on */

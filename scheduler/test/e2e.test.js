@@ -323,6 +323,82 @@ test('right-click a person: add a second duty; an overlapping one opens its time
   assert.strictEqual(S.days[D].assigns.filter(a => a.crew === cid).length, n0);
 });
 
+test('pick several: Ctrl+click names, then a duty; or the pick bar', async () => {
+  const D = '2026-12-07';
+  await page.click('[data-act="view"][data-v="timeline"]').catch(() => {});
+  let S = await state();
+  const hc = Object.values(S.duties).find(d => d.name === 'HC SERVICE').id;
+  const free = page.locator('#crewList .crew:not(.na)');
+  const ids = [];
+  for (let i = 0; i < 3; i++) { ids.push(await free.nth(i).getAttribute('data-crew')); }
+  for (let i = 0; i < 3; i++) await page.locator('#crewList .crew[data-crew="' + ids[i] + '"]').click({ modifiers: ['Control'] });
+  assert.match(await page.locator('#pickBar').innerText(), /3 picked/);
+  await page.screenshot({ path: path.join(SHOTS, 'pick-several.png') });
+  await page.locator('#dutyBar .dline[data-duty="' + hc + '"] .dn').click();
+  S = await state();
+  for (const c of ids) assert.ok(S.days[D].assigns.some(a => a.crew === c && a.duty === hc), 'on HC SERVICE');
+  assert.ok(await page.locator('#pickBar').isHidden());
+  await page.click('[data-act="undo"]');
+  /* touch: "Pick several", then the bar's list */
+  await page.check('#pickMulti');
+  const a = await free.nth(0).getAttribute('data-crew'), b = await free.nth(1).getAttribute('data-crew');
+  await free.nth(0).click(); await free.nth(1).click();
+  await page.selectOption('#pickDuty', hc);
+  S = await state();
+  assert.ok([a, b].every(c => S.days[D].assigns.some(x => x.crew === c && x.duty === hc)));
+  await page.click('[data-act="undo"]');
+  await page.uncheck('#pickMulti');
+});
+
+test('clear the board, and undo', async () => {
+  const D = '2026-12-07';
+  const n = (await state()).days[D].assigns.length;
+  assert.ok(n > 10);
+  await page.click('[data-act="clearboard"]');
+  await page.waitForSelector('#dlg[open]');
+  await dlgButton('Clear the board');
+  let S = await state();
+  assert.strictEqual(S.days[D].assigns.length, 0);
+  assert.strictEqual(S.days[D].kind, 'sea');
+  await page.click('[data-act="undo"]');
+  S = await state();
+  assert.strictEqual(S.days[D].assigns.length, n);
+});
+
+test('crew card: this day, profile edits kept from the master list, work and hours', async () => {
+  const lab = page.locator('#gantt .grow[data-row] .glabel').first();
+  const cid = await lab.getAttribute('data-crewday');
+  await lab.click();
+  await page.waitForSelector('#dlg[open] .cardtabs');
+  assert.ok(await page.locator('#dlg [data-panel="day"]').isVisible());
+  await page.click('#dlg .cardtabs button:has-text("Profile")');
+  await page.fill('#cp_position', 'Head Waiter');
+  await page.fill('#cp_cabin', '4521');
+  await dlgButton('Save');
+  let S = await state();
+  assert.strictEqual(S.crew[cid].position, 'Head Waiter');
+  assert.deepStrictEqual(S.crew[cid].own, { position: true, cabin: true });
+  /* from the roster: the name opens the card */
+  await page.click('[data-tab="roster"]');
+  await page.click('#tab-roster [data-card="' + cid + '"]');
+  await page.waitForSelector('#dlg[open] [data-panel="profile"]:not([hidden])');
+  assert.match(await page.locator('#dlg [data-panel="profile"]').innerText(), /kept/);
+  await page.click('#dlg .cardtabs button:has-text("Work & hours")');
+  const hist = page.locator('#dlg [data-panel="history"]');
+  assert.ok(await hist.locator('svg.hchart path').count() >= 1, 'bars');
+  const txt = await hist.innerText();
+  assert.match(txt, /Last 7 days/);
+  assert.match(txt, /7 Dec/);
+  await page.screenshot({ path: path.join(SHOTS, 'crew-card.png') });
+  /* a day in the record goes to that day */
+  await hist.locator('button[data-dlg="go:2026-12-06"]').click();
+  assert.strictEqual(await page.inputValue('#dayPick'), '2026-12-06');
+  await page.click('[data-act="undo"]');
+  S = await state();
+  assert.ok(!S.crew[cid].own);
+  await page.fill('#dayPick', '2026-12-07'); await page.dispatchEvent('#dayPick', 'change');
+});
+
 test('master list filter: ticks are kept even when the import is cancelled', async () => {
   await page.click('[data-tab="roster"]');
   await page.evaluate(() => { document.querySelector('#fileMaster').value = ''; });

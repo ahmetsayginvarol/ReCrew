@@ -56,9 +56,11 @@
       <div class="sidehead">
         <input type="search" id="crewSearch" placeholder="Find crew…" aria-label="Find crew">
         <label class="chk"><input type="checkbox" id="onlyFree" checked> Free today only</label>
+        <label class="chk" title="Or hold Ctrl (Shift for a run) while clicking names"><input type="checkbox" id="pickMulti"> Pick several</label>
       </div>
       <div id="crewList" class="crewlist"></div>
-      <p class="hint">Drag a name onto a duty, or tap a name and then a duty.</p>
+      <div id="pickBar" class="pickbar" hidden></div>
+      <p class="hint">Drag a name onto a duty, or tap a name and then a duty. Ctrl+click picks several; double-click opens the crew card.</p>
     </aside>
     <div id="centre">
       <div id="empty" class="emptyday" hidden></div>

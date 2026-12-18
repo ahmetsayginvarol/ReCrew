@@ -40,6 +40,12 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - click a bar for exact times, lead, note or a change of duty;
   - a headcount curve per duty, with its target line;
   - a new day starts empty, or from another day's team with the right sea/port times.
+- **Pick several:** Ctrl+click names in the crew list (Shift+click for a run), or tick "Pick several" on a touch screen; Ctrl+click on timeline names picks people already on the day. Then tap a duty, drag them onto one, or use the bar under the list: "Add to a duty…", "Take off the day", Clear. On the station chart they fill the place tapped and the next free places. Esc clears the picks.
+- **Clear board** (above the timeline): takes everyone off the day, with its station charts and dinner changes; the day stays (sea or port, port name). Undo brings it back.
+- **Crew card:** click a name on the timeline, double-click one in the crew list, click a name in the Roster, or right-click → Crew card. Three tabs:
+  - **This day:** the person's duties (edit each), add a duty, dinner, day off.
+  - **Profile:** name, number, position, department, nationality, cabin, sign-on and sign-off, works dinner, days off, notes. What you change on someone from the master list is kept ("✎ kept") when the list is imported again; a link lets the list update those fields again. A changed name keeps the old one as a known spelling, so schedules still match it.
+  - **Work & hours:** hours in the last 7 and 30 days, days worked since sign-on, days off; a bar chart of the hours of each of the 28 days up to the day on the board (dinner included; hover a day for its figure); the duties done and how often; and every planned day with its duties, hours, stations and dinner. A day there opens that day.
 - **Two places in a day** (right-click a person on the timeline, a bar, or a name on the station chart): "Add second duty" lists the duties of the day not yet theirs, the other location (MDR or W.F.M) first, each with its hours and an "overlaps" mark. A duty that overlaps opens the times to trim. The same menu edits the duty that was clicked, takes the person off it, or opens Day details, which also has an "Add a duty" list for touch screens.
 - **Switch team** (button above the timeline): pick two shifts, e.g. BREAKFAST MDR OPENING and BREAKFAST MDR. Everyone on the first goes to the second and the other way round. They take the new shift's hours (personal hours are reset, and the message names whose), and keep their lead mark and note. Someone on both stays on both. When both shifts have a station chart, the charts go with their teams. Undo puts it back.
 - **MDR stations:** the breakfast and lunch station charts, in the layout used on board: ST # | tables | two names, CLOSED in grey.
@@ -92,9 +98,10 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
   - the day checks;
   - the Excel export, read back with Crew Assigner's `src/parser.js` and imported back into the Scheduler;
   - the PDF layout: everyone printed in full, nothing outside the page, one page per sheet, big letters on small days;
+  - the crew card's record and hours, picking several, clearing the board, card edits kept by the master list import (`crewcard.test.js`);
   - lunch (`lunch.test.js`): copying breakfast stations to lunch, Switch team, both charts through Excel, Crew Assigner and the import, and the PDF page for lunch;
   - the station chart: placing, swapping, closing, carrying to a new day, the Excel layout, Crew Assigner's reading of it, and the import (a real schedule is tested too when one is in `fixtures/real/`).
-- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams, add a second duty from the right-click menu.
+- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams, add a second duty from the right-click menu, pick several onto a duty, clear the board, the crew card.
 - **Test files:** `make-fixtures.js` writes made-up files in the shape of the real ones to `scheduler/test/fixtures/` (not in git). Real schedules contain names, so they stay out of the repository too. Put them in the same folder.
 
 ## Source

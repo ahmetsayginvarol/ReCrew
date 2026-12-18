@@ -167,7 +167,8 @@
       if (p && !seen[p.id]) {
         seen[p.id] = 1;
         var fields = [];
-        TRACKED.forEach(function (f) { if ((rec[f] || '') !== (p[f] || '') && !(f === 'empNo' && !rec.empNo)) fields.push({ f: f, from: p[f] || '', to: rec[f] || '' }); });
+        /* fields edited by hand on the crew card are kept */
+        TRACKED.forEach(function (f) { if (p.own && p.own[f]) return; if ((rec[f] || '') !== (p[f] || '') && !(f === 'empNo' && !rec.empNo)) fields.push({ f: f, from: p[f] || '', to: rec[f] || '' }); });
         if (!p.active) fields.push({ f: 'active', from: 'left', to: 'back on the list' });
         if (fields.length) out.changed.push({ id: p.id, i: i, fields: fields }); else out.same++;
         return;
@@ -193,7 +194,7 @@
   function apply(crew, recs, d, decisions, now, newId) {
     var out = {}; Object.keys(crew).forEach(function (id) { out[id] = Object.assign({}, crew[id]); });
     function put(p, rec) {
-      TRACKED.forEach(function (f) { if (f !== 'empNo' || rec.empNo) p[f] = rec[f] || ''; });
+      TRACKED.forEach(function (f) { if (p.own && p.own[f]) return; if (f !== 'empNo' || rec.empNo) p[f] = rec[f] || ''; });
       p.fromList = true; p.active = true; p.listRow = rec.row; delete p.goneAt;
     }
     d.changed.forEach(function (c) { put(out[c.id], recs[c.i]); });
