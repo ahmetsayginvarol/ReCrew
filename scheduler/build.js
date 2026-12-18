@@ -9,7 +9,7 @@ const parts = {
   JSPDF: 'node_modules/jspdf/dist/jspdf.umd.min.js',          /* the printed schedule as a PDF */
   PARSER: 'src/parser.js',                                     /* Crew Assigner's schedule reader, shared */
   TIME: 'scheduler/src/time.js', REST: 'scheduler/src/rest.js', NAMES: 'scheduler/src/names.js', MASTER: 'scheduler/src/master.js',
-  MODEL: 'scheduler/src/model.js', LAYOUT: 'scheduler/src/layout.js', PDF: 'scheduler/src/pdf.js', STORE: 'scheduler/src/store.js', DBFILE: 'scheduler/src/dbfile.js', APP: 'scheduler/src/app.js'
+  MODEL: 'scheduler/src/model.js', LAYOUT: 'scheduler/src/layout.js', PDF: 'scheduler/src/pdf.js', STORE: 'scheduler/src/store.js', DBFILE: 'scheduler/src/dbfile.js', LEGACY: 'scheduler/src/legacy.js', APP: 'scheduler/src/app.js'
 };
 /* the Inter font (SIL Open Font License, scheduler/fonts/OFL.txt), cut down to Latin letters, for the PDF */
 const font = n => fs.readFileSync(path.join(root, 'scheduler/fonts', n)).toString('base64');

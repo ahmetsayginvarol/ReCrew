@@ -28,10 +28,11 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - Any correction you make is remembered for the next list. A column you mark "not used" stays unused; headings the app simply did not know are not remembered, so they are picked up once it learns them.
   - "My crew" is a saved filter on department and position. Your ticks are saved as soon as you press Next, even if you then cancel, and ticks for a position nobody holds on this list are kept for the next one.
   - A re-import shows new joiners, leavers, changes and possible renames or new numbers before anything changes. Notes, days off, dinner settings and confirmed name spellings survive every re-import.
-- **Schedule import** (☰ → Import a schedule): reads an existing day with Crew Assigner's reader.
-  - Names that match the master list exactly, or a spelling you confirmed before, go straight in.
-  - The rest are shown with suggestions (typos, missing middle names). Confirmed spellings are kept.
-  - Duties the templates don't have yet are added.
+- **Schedule import** (☰ → Import schedules: pick one file or many old ones at once). Every file is read with Crew Assigner's reader and becomes a day on the board; a workbook whose sheets carry different dates gives one day per date. One review screen shows everything before anything changes:
+  1. **Days:** date, sea or port, and port from each file, editable. A day already planned is kept unless you tick "replace". Two files of the same date: the first one is used.
+  2. **Duties:** every heading of the files, grouped by name and hours. Headings written differently are one duty: times, "@", "from … till", "REPORT", remarks in brackets and spellings (W.F.M = WFM, BBX = BellBox, Fresco Baldi = Frescobaldi) don't count. A duty the files split in time (HC Service 11:30-13:30, then 13:30-15:30) stays two duties. Each group goes to a duty of ours: the same name (the one whose hours fit), the station duty for a station chart, one part of a combined heading ("(BREAKFAST HC ON DUTY …) & (BBX Pantry …)"), the line above a role ("WAITERS" under "TEA TIME HC ON DUTY"), or a similar name. Otherwise it becomes a new duty. You can change each one to another duty, a new one, or "leave out". Your choices are remembered for the next files.
+  3. **Template hours:** for each duty and kind of day, the hours most people worked across the files. Where they differ from Templates, you see the evidence ("17 of 54 places on 2 days; also 05:30-11:30 ×37") and choose: update the template, or keep ours, in which case those people keep the hours they worked as their own hours. A heading with only a start ("REPORT @ 10:00") is shown as 4 hours to check. People's own hours (the Dine Line) count too.
+  4. **Names:** once for all the files. Names that match the master list exactly, or a spelling you confirmed before, go straight in. The rest are shown with suggestions (typos, missing middle names). Confirmed spellings are kept.
 - **Templates:** duties with sea-day and port-day times, headcount targets, sheet (MDR / WFM) and print half.
 - **Day board:**
   - one row per person, with a bar per duty from 05:00 to 23:30;
@@ -60,7 +61,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - A new day made from another day's team keeps its chart. Anyone taken off the duty loses their place.
   - The PDF shows the chart as a table (a second chart, lunch, gets a page of its own), closed stations greyed out. Excel puts the chart in the left half of the MDR page and the other MDR groups on the right. Until someone has a station, the duty prints as a plain list. Anyone still without a station goes on rows with no number under the stations, as on board.
   - Like a schedule from the ship, Crew Assigner treats a chart with stations as another dining room and leaves it out (or reads it, with each person's station, if asked to read every room).
-  - Importing a schedule reads the chart too, closed stations included, and can take the file's stations and tables as the station list.
+  - Importing a schedule reads the chart too, closed stations included, and can take the newest file's stations and tables as the station list.
 - **Checks** (live, red): MLC 2006 A2.3 rest and availability.
   - Rest: 10 h in any rolling 24 h, 77 h in any 7 days, at most 2 rest periods with one of at least 6 h, at most 14 h between rest periods. A break under 60 minutes is not rest.
   - The week before and after each day is taken into account.
@@ -102,8 +103,9 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
   - the PDF layout: everyone printed in full, nothing outside the page, one page per sheet, big letters on small days;
   - the crew card's record and hours, picking several, clearing the board, card edits kept by the master list import (`crewcard.test.js`);
   - lunch (`lunch.test.js`): copying breakfast stations to lunch, Switch team, both charts through Excel, Crew Assigner and the import, and the PDF page for lunch;
+  - old schedules (`legacy.test.js`): spellings, split duties, combined headings, the most common hours (update or keep), remembered choices, planned days; both real schedules when they are in `fixtures/real/`;
   - the station chart: placing, swapping, closing, carrying to a new day, the Excel layout, Crew Assigner's reading of it, and the import (a real schedule is tested too when one is in `fixtures/real/`).
-- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams, add a second duty from the right-click menu, pick several onto a duty, clear the board, the crew card.
+- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams, add a second duty from the right-click menu, pick several onto a duty, clear the board, the crew card, import old schedules (replace a planned day, leave a duty out).
 - **Test files:** `make-fixtures.js` writes made-up files in the shape of the real ones to `scheduler/test/fixtures/` (not in git). Real schedules contain names, so they stay out of the repository too. Put them in the same folder.
 
 ## Source
@@ -115,6 +117,7 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
 | `src/names.js` | Name keys and fuzzy matching. |
 | `src/master.js` | Master list: header detection, learned mapping, records, filter, review of changes. |
 | `src/model.js` | The state, day checks, coverage, new day from a template, schedule import. |
+| `src/legacy.js` | Old schedules in: duty names made comparable, split duties, matching, the most common hours, applying the plan. |
 | `src/layout.js` | The groups of each sheet, and the on-board Excel layout (xlsx-js-style). |
 | `src/pdf.js` | The printed schedule as a PDF: layout engine and drawing (jsPDF, Inter). |
 | `fonts/` | Inter Regular, SemiBold and Bold, cut down to Latin letters, with their licence. |

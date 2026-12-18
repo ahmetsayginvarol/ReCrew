@@ -278,3 +278,15 @@ button.link.name:hover{color:var(--accent);text-decoration:underline}
 .viewbar .sbtn,.viewbar .seg button{white-space:nowrap}
 .viewbar .seg{flex-wrap:nowrap}
 .viewbar .selgrp{display:inline-flex;align-items:center;gap:6px}
+
+/* importing old schedules */
+table.lgt td{vertical-align:top}
+table.lgt select{max-width:260px}
+table.lgt input[type=date]{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.lgwrap{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+tr.lgoff td{opacity:.45}
+.lgchs{display:flex;flex-direction:column;gap:6px}
+.lgch{display:flex;gap:14px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.lgpick{display:flex;flex-direction:column;gap:3px;font-size:13px;flex:none}
+#lgForm .list > div > span{min-width:240px}
+#lgForm .list select{max-width:340px;flex:none}

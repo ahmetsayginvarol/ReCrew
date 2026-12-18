@@ -286,6 +286,18 @@ button.link.name:hover{color:var(--accent);text-decoration:underline}
 .viewbar .sbtn,.viewbar .seg button{white-space:nowrap}
 .viewbar .seg{flex-wrap:nowrap}
 .viewbar .selgrp{display:inline-flex;align-items:center;gap:6px}
+
+/* importing old schedules */
+table.lgt td{vertical-align:top}
+table.lgt select{max-width:260px}
+table.lgt input[type=date]{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.lgwrap{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+tr.lgoff td{opacity:.45}
+.lgchs{display:flex;flex-direction:column;gap:6px}
+.lgch{display:flex;gap:14px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.lgpick{display:flex;flex-direction:column;gap:3px;font-size:13px;flex:none}
+#lgForm .list > div > span{min-width:240px}
+#lgForm .list select{max-width:340px;flex:none}
 </style>
 </head>
 <body>
@@ -317,7 +329,7 @@ button.link.name:hover{color:var(--accent);text-decoration:underline}
     <div class="menu" id="menu">
       <button data-act="pdf">Save the schedule as PDF</button>
       <hr>
-      <button data-act="importsched">Import a schedule (Excel)…</button>
+      <button data-act="importsched">Import schedules (Excel, one or many)…</button>
       <button data-act="importmaster">Import the crew master list…</button>
       <hr>
       <button data-act="backup">Save a backup (JSON)</button>
@@ -363,7 +375,7 @@ button.link.name:hover{color:var(--accent);text-decoration:underline}
 </main>
 
 <div id="toast" role="status"></div>
-<input type="file" id="fileSched" accept=".xlsx,.xls,.xlsm" hidden>
+<input type="file" id="fileSched" accept=".xlsx,.xls,.xlsm" multiple hidden>
 <input type="file" id="fileMaster" accept=".xlsx,.xls,.xlsm,.csv" hidden>
 <input type="file" id="fileBackup" accept=".json" hidden>
 
@@ -2123,7 +2135,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     };
   }
   function empty() {
-    return { version: VERSION, crew: {}, duties: defaultDuties(), stations: defaultStations(), skills: defaultSkills(), skillsV: 2, days: {}, settings: defaultSettings(), master: { learned: {}, filter: { departments: [], positions: [] }, last: null }, log: [] };
+    return { version: VERSION, crew: {}, duties: defaultDuties(), stations: defaultStations(), skills: defaultSkills(), skillsV: 2, days: {}, settings: defaultSettings(), master: { learned: {}, filter: { departments: [], positions: [] }, last: null }, legacy: { map: [] }, log: [] };
   }
   /* older saves get whatever was added since */
   function upgrade(S) {
@@ -2629,7 +2641,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   var api = { VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
-    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart };
+    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.model = api; }
 })(typeof window !== 'undefined' ? window : this);
@@ -3345,6 +3357,424 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   else { root.RS = root.RS || {}; root.RS.dbfile = api; }
 })(typeof window !== 'undefined' ? window : this);
 </script>
+<script>/* Moving old schedules in: many Excel files at once, each a day on the board.
+ * The old files are laid out the same way day to day, but their headings are written freely
+ * ("HC Service from 11:30 TILL 1:30", "BellBox Support 11:00 - 13:30", "(BREAKFAST HC ON DUTY @ 5:30 TILL 11:30) & ( BBX … )").
+ * Here every heading is boiled down to a comparable name, headings of one name are grouped by their hours
+ * (a duty split in time, 11:30-13:30 and 13:30-15:30, stays two duties), each group is matched to a duty of
+ * ours, and the hours most people worked across the files are offered as the duty's template hours.
+ * Nothing changes until the manager confirms the plan (apply).
+ */
+(function (root) {
+  'use strict';
+  var node = typeof module !== 'undefined' && module.exports;
+  var T = node ? require('./time.js') : root.RS.time;
+  var N = node ? require('./names.js') : root.RS.names;
+  var M = node ? require('./model.js') : root.RS.model;
+
+  var STOP = { TO: 1, THE: 1, IN: 1, AT: 1, WITH: 1, AND: 1, FROM: 1, TILL: 1, UNTIL: 1, ON: 1, OF: 1, REPORT: 1, FOR: 1, ONLY: 1, A: 1 };
+  var ROLE_ONLY = /^(JR|JUNIOR|ASST|ASSISTANT|HEAD|SENIOR|SR)?\s*(WAITERS?|WAITRESS(ES)?|CAPOS?|SUPERVISORS?|RUNNERS?|BUSBOYS?|HOSTS?|HOSTESS(ES)?|ATTENDANTS?|STAFF|TEAM)$/;
+  var ONE_TIME = /\b\d{1,2}[:.]\d{2}\s*(?:[ap]\.?\s?m\.?)?(?![\w])|\b\d{1,2}\s*[ap]\.?\s?m\b\.?/gi;
+  var COMBINED = /\)\s*&\s*\(/;
+
+  /* ---- names of duties ---- */
+  /* the heading as a duty name: times, "@" and trailing dots gone. "REPORT @ 10:00 AM in Bordeaux" -> "REPORT in Bordeaux" */
+  function clean(title) {
+    var s = T.stripTimes(title) || String(title || '');
+    s = s.replace(ONE_TIME, ' ').replace(/(^|\s)[@\-–]+(?=\s|$)/g, ' ').replace(/\(\s*\)/g, ' ');
+    return s.replace(/\s+/g, ' ').replace(/^[\s.,;:\-–@&]+|[\s.,;:\-–@&]+$/g, '').trim();
+  }
+  /* the comparable key: spelling variants made one, little words and remarks in brackets left out */
+  function canon(s) {
+    s = String(s || '').toUpperCase()
+      .replace(/W\s*\.\s*F\s*\.\s*M\.?|\bW\.?F\.?M\b/g, 'WFM')
+      .replace(/\bB\.?\s*BOX\b|\bBBX\b|\bBELL\s*BOX\b/g, 'BELLBOX')
+      .replace(/\bFRESCO\s+BALDI\b/g, 'FRESCOBALDI')
+      .replace(/\bJR\s*\./g, 'JR ')
+      .replace(/\bOFFICERS?'?S?\b/g, 'OFFICERS');
+    var bare = s.replace(/\([^)]*\)/g, ' ');
+    if (words(bare).length && !ROLE_ONLY.test(words(bare).join(' '))) s = bare;
+    return words(s).join(' ');
+  }
+  function words(s) { return String(s || '').replace(/[^A-Z0-9\/ ]+/g, ' ').split(/\s+/).filter(function (w) { return w && !STOP[w]; }); }
+  function display(s) { s = String(s || '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim(); return s.toUpperCase(); }
+
+  /* 0..1: words of two duty names that pair up (a typo or two allowed) */
+  function lev(a, b) {
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function similar(a, b) {
+    var A = a.split(' ').filter(Boolean), B = b.split(' ').filter(Boolean);
+    if (!A.length || !B.length) return 0;
+    var used = {}, got = 0;
+    A.forEach(function (w) {
+      var best = -1, bs = 0;
+      B.forEach(function (v, i) { if (used[i]) return; var m = Math.max(w.length, v.length), r = 1 - lev(w, v) / m; if (r > bs) { bs = r; best = i; } });
+      if (best >= 0 && bs >= 0.8) { used[best] = 1; got += bs; }
+    });
+    return 2 * got / (A.length + B.length);
+  }
+
+  /* ---- hours ---- */
+  function minutes(rs) { return (rs || []).reduce(function (a, r) { return a + r[1] - r[0]; }, 0); }
+  function common(a, b) {
+    var n = 0;
+    (a || []).forEach(function (r) { (b || []).forEach(function (q) { n += Math.max(0, Math.min(r[1], q[1]) - Math.max(r[0], q[0])); }); });
+    return n;
+  }
+  /* how much two sets of hours are the same work: shared time over the shorter one */
+  function overlap(a, b) { var m = Math.min(minutes(a), minutes(b)); return m ? common(a, b) / m : 0; }
+  /* "Breakfast Service Bordeaux 06:30 AM": a start only */
+  function startOf(text) {
+    var m = String(text || '').match(/(\d{1,2})[:.](\d{2})\s*([ap])?\.?\s?m?/i);
+    if (!m) return null;
+    var h = +m[1] % 12, mm = +m[2], ap = (m[3] || '').toLowerCase();
+    if (ap === 'p') h += 12; else if (!ap && +m[1] === 12) h = 12; else if (!ap && h * 60 + mm < 300) h += 12;
+    return h * 60 + mm;
+  }
+  function shift(rs, by) { return rs.map(function (r) { return [r[0] + by, r[1] + by]; }); }
+
+  /* ---- reading the files ---- */
+  function isoOf(d) { if (!d) return ''; d = new Date(d); if (isNaN(d)) return ''; return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+
+  /* one heading and its people */
+  function readBlock(b, res, kind) {
+    var title = String(b.title || ''), both2 = COMBINED.test(title), parts = both2 ? title.split(COMBINED) : [title];
+    var name = clean(both2 ? parts[0].replace(/[()]/g, ' ') : title), key = canon(name);
+    var also = parts.slice(1).map(function (p) { return clean(p.replace(/[()]/g, ' ')); }).filter(Boolean);
+    var subs = (b.subs || []).filter(function (s) { var k = canon(clean(s)); return k && k !== key; });
+    var own = T.parseRanges(title, kind), text = title;
+    /* "WAITERS 15:00 - 16:00 (WFM BUFFET)" under "TEA TIME HC ON DUTY @ 06:30 TILL 11:00": the line above names the duty */
+    if (subs.length && ROLE_ONLY.test(canon(name.replace(/\([^)]*\)/g, ' ')))) {
+      also.unshift(name); name = clean(subs[0]); key = canon(name); text = title + ' ' + subs[0];
+    } else if (!own.length) text = [title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ');
+    var both = { sea: T.parseRanges(text, 'sea'), port: T.parseRanges(text, 'port') };
+    var ranges = both[kind], start = ranges.length ? ranges[0][0] : startOf(text);
+    var chart = (res.charts || {})[b.key] || null;
+    var entries = res.entries.filter(function (e) { return e.blockKey === b.key; }).map(function (e) {
+      var mine = e.hours ? T.parseRanges(e.hours, kind) : [];
+      return { name: e.name, lead: !!e.lead, ranges: mine.length ? mine : ranges, own: !!mine.length, note: [e.note].concat(e.tags || []).filter(Boolean).join(' · ') };
+    });
+    return { key: b.key, sheet: M.sheetLabel(b.sheet), title: title, name: display(name) || display(title), canon: key || canon(title), also: also,
+      ranges: ranges, both: both, split: /\bsea\s*days?\b/i.test(text) && /\bport\s*days?\b/i.test(text), start: start, chart: chart, entries: entries };
+  }
+
+  /* a workbook is one day, or one day a sheet when its sheets carry different dates */
+  function readBook(file, res, opts) {
+    var meta = res.meta || {}, bySheet = {}, isos = {};
+    (meta.dates || []).forEach(function (x) { var i = isoOf(x.date); if (i) { bySheet[x.sheet] = i; isos[i] = 1; } });
+    var list = Object.keys(isos).sort();
+    if (list.length < 2) list = [list[0] || isoOf(meta.date)];
+    var kind0 = M.kindOf(meta) || 'sea';
+    return list.map(function (iso, n) {
+      var key = file + '#' + n, o = (opts.days || {})[key] || {};
+      var day = { key: key, file: file, iso: o.iso !== undefined ? o.iso : iso, kind: o.kind || kind0, port: o.port !== undefined ? o.port : (meta.port || ''), blocks: [], warnings: res.warnings || [] };
+      res.blocks.forEach(function (b) {
+        if (list.length > 1 && bySheet[b.sheet] && bySheet[b.sheet] !== iso) return;
+        if (!res.entries.some(function (e) { return e.blockKey === b.key; })) return;
+        day.blocks.push(readBlock(b, res, day.kind));
+      });
+      return day;
+    });
+  }
+
+  /* ---- the plan ---- */
+  /* books: [{file, res}] where res is CrewParser.parseWorkbook (+ charts from M.readCharts)
+     opts.days: {dayKey: {iso, kind, port}} what the manager corrected */
+  function plan(S, books, opts) {
+    opts = opts || {};
+    var days = [];
+    books.forEach(function (bk) { days = days.concat(readBook(bk.file, bk.res, opts)); });
+    var seen = {};
+    days.forEach(function (d) {
+      d.planned = !!(d.iso && S.days[d.iso]);
+      d.twin = d.iso && seen[d.iso] ? seen[d.iso] : '';   /* two files of one date: the first is used */
+      if (d.iso && !seen[d.iso]) seen[d.iso] = d.file;
+    });
+
+    /* headings of one name in one place, grouped by hours: blocks whose hours are mostly the same work */
+    var groups = {}, order = [];
+    days.forEach(function (d) {
+      d.blocks.forEach(function (b) {
+        var g = b.sheet + '|' + b.canon;
+        if (!groups[g]) { groups[g] = []; order.push(g); }
+        groups[g].push({ day: d, b: b });
+      });
+    });
+    var rows = [];
+    order.forEach(function (g) {
+      var list = groups[g], clusters = [];
+      list.forEach(function (x) {
+        var hit = x.b.ranges.length ? clusters.filter(function (c) { return c.some(function (y) { return y.b.ranges.length && overlap(y.b.ranges, x.b.ranges) >= 0.5; }); }) : [];
+        if (!x.b.ranges.length) { clusters.length ? clusters.reduce(function (a, c) { return c.length > a.length ? c : a; }, clusters[0]).push(x) : clusters.push([x]); return; }
+        if (!hit.length) { clusters.push([x]); return; }
+        var into = hit[0];
+        hit.slice(1).forEach(function (c) { into.push.apply(into, c); clusters.splice(clusters.indexOf(c), 1); });
+        into.push(x);
+      });
+      clusters.sort(function (a, c) { return firstStart(a) - firstStart(c); });
+      /* the plainest way the heading was written names the duty; a part of a split duty adds its start */
+      var base = list.map(function (x) { return x.b.name; }).sort(function (a, c) { return a.length - c.length; })[0];
+      clusters.forEach(function (c, i) { rows.push(makeRow(g, c, i, clusters.length, base)); });
+    });
+    suggest(S, rows);
+
+    /* names, once for all the files */
+    var people = M.crewList(S, true).map(function (p) { return { id: p.id, name: p.name, aliases: p.aliases }; });
+    var names = {};
+    days.forEach(function (d) {
+      d.blocks.forEach(function (b) {
+        b.entries.forEach(function (e) {
+          if (!names[e.name]) names[e.name] = { name: e.name, match: N.match(e.name, people), where: [], days: {} };
+          if (names[e.name].where.indexOf(b.name) < 0) names[e.name].where.push(b.name);
+          names[e.name].days[d.iso] = 1;
+        });
+      });
+    });
+    var cg = null;
+    days.forEach(function (d) { d.blocks.forEach(function (b) { if (b.chart) cg = b.chart; }); });   /* the newest file's chart */
+    var sq = function (x) { return (x.label + '|' + x.tables).replace(/\s+/g, '').toLowerCase(); };
+    var chartDiffers = !!cg && cg.filter(function (r) { return r.label || r.tables; }).map(sq).join('\n') !== (S.stations || []).map(sq).join('\n');
+    return { days: days, rows: rows, names: names, chartDiffers: chartDiffers, chartRows: cg ? cg.filter(function (r) { return r.label || r.tables; }).length : 0 };
+  }
+  function firstStart(c) { var s = c.map(function (x) { return x.b.start; }).filter(function (v) { return v != null; }); return s.length ? Math.min.apply(null, s) : 9999; }
+
+  function makeRow(g, c, i, n, base) {
+    var b0 = c[0].b, st = firstStart(c), row = { key: g + '|' + i, sheet: b0.sheet, canon: b0.canon, name: base + (n > 1 && st < 9999 ? ' ' + T.fmt(st) : ''), base: base, part: i, parts: n,
+      titles: [], also: [], blocks: c, days: {}, people: 0, chart: false, votes: { sea: {}, port: {} }, starts: { sea: {}, port: {} }, both: null, split: false };
+    c.forEach(function (x) {
+      var b = x.b, k = x.day.kind;
+      if (row.titles.indexOf(b.title) < 0) row.titles.push(b.title);
+      b.also.forEach(function (a) { if (row.also.indexOf(a) < 0) row.also.push(a); });
+      row.days[x.day.key] = 1;
+      row.people += b.entries.length;
+      if (b.chart) row.chart = true;
+      if (!row.both || (b.split && !row.split)) { row.both = b.both; row.split = b.split; }
+      b.entries.forEach(function (e) {
+        if (e.ranges.length) { var t = T.rangesText(e.ranges); row.votes[k][t] = (row.votes[k][t] || 0) + 1; }
+        else if (b.start != null) row.starts[k][b.start] = (row.starts[k][b.start] || 0) + 1;
+      });
+    });
+    row.nDays = Object.keys(row.days).length;
+    row.hours = { sea: mode(row.votes.sea), port: mode(row.votes.port) };
+    var h = row.hours.port || row.hours.sea;
+    if (n > 1 && h && h.length) row.name = base + ' ' + T.fmt(h[0][0]);
+    return row;
+  }
+  /* the hours most people worked; ties go to the earlier written */
+  function mode(v) {
+    var best = null;
+    Object.keys(v).forEach(function (t) { if (!best || v[t] > v[best]) best = t; });
+    return best === null ? null : T.parseRanges(best);
+  }
+
+  /* which duty of ours each row is */
+  function suggest(S, rows) {
+    var duties = M.dutyList(S), mem = (S.legacy && S.legacy.map) || [];
+    var stationDuties = duties.filter(function (d) { return d.stations && d.sheet === 'MDR'; });
+    var claimed = {};
+    var rowHours = function (r) { return r.hours.port || r.hours.sea || []; };
+    var bestBy = function (list, r) {
+      var h = rowHours(r), top = null, sc = -1;
+      list.forEach(function (d) { var s = h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea)) : 0; if (s > sc) { sc = s; top = d; } });
+      return { d: top, s: sc };
+    };
+    var sameName = function (r) {
+      var all = duties.filter(function (d) { var c = canon(d.name); return c === r.canon || c.replace(/ \d+$/, '') === r.canon; });
+      var here = all.filter(function (d) { return d.sheet === r.sheet; });
+      return here.length ? here : all;   /* "HC SERVICE" may be on the other sheet in our templates */
+    };
+    /* a name split in time: each part takes the duty of that name whose hours fit it best */
+    var byName = {}, done = {};
+    rows.forEach(function (r) {
+      if (r.parts < 2 || done[r.sheet + '|' + r.canon]) return;
+      done[r.sheet + '|' + r.canon] = 1;
+      var parts = rows.filter(function (x) { return x.sheet === r.sheet && x.canon === r.canon && !x.chart; }), pairs = [];
+      sameName(r).forEach(function (d) { parts.forEach(function (x) { var h = rowHours(x); pairs.push({ r: x, d: d, s: h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea)) : 0 }); }); });
+      pairs.sort(function (a, b) { return b.s - a.s; });
+      var usedD = {};
+      pairs.forEach(function (p) { if (p.s >= 0.5 && !byName[p.r.key] && !usedD[p.d.id]) { byName[p.r.key] = p.d.id; usedD[p.d.id] = 1; claimed[p.d.id] = 1; } });
+    });
+    rows.forEach(function (r) {
+      r.options = [];
+      /* 1. what the manager chose before */
+      var mm = mem.filter(function (x) { return x.sheet === r.sheet && x.canon === r.canon && (x.target === 'skip' || S.duties[x.target]) && (!x.ranges.length || !rowHours(r).length || overlap(x.ranges, rowHours(r)) >= 0.5); });
+      if (mm.length) { set(r, mm[0].target, 'remembered'); return; }
+      /* 2. a station chart goes to the meal's station duty */
+      if (r.chart && stationDuties.length) {
+        var meal = (r.titles.join(' ').match(/breakfast|brunch|lunch/i) || [''])[0].toUpperCase();
+        var byMeal = meal && stationDuties.filter(function (d) { return d.name.toUpperCase().indexOf(meal) >= 0; })[0];
+        set(r, (byMeal || stationDuties[0]).id, 'chart'); return;
+      }
+      /* 3. the same name ("HC SERVICE", "HC SERVICE 2"): settled for the whole name at once, below */
+      if (byName[r.key]) { set(r, byName[r.key], 'name'); return; }
+      if (sameName(r).length && r.parts === 1) { set(r, bestBy(sameName(r), r).d.id, 'name'); return; }
+      /* 4. one part of a combined heading names a duty of ours */
+      var alt = duties.filter(function (d) { return d.sheet === r.sheet && !claimed[d.id] && r.also.some(function (a) { return canon(a) === canon(d.name); }); })[0];
+      if (alt) { set(r, alt.id, 'name'); return; }
+      /* 5. a name that is nearly the same */
+      var sim = duties.map(function (d) { return { d: d, s: similar(r.canon, canon(d.name)) * (d.sheet === r.sheet ? 1 : 0.85) }; })
+        .filter(function (x) { return x.s >= 0.75 && !claimed[x.d.id] && canon(x.d.name).replace(/ \d+$/, '') !== r.canon; }).sort(function (a, b) { return b.s - a.s; });
+      if (sim.length) { set(r, sim[0].d.id, 'similar', sim[0].s); return; }
+      set(r, 'new', 'new');
+    });
+    function set(r, target, how, score) { r.suggest = target; r.how = how; r.score = score || 1; if (target !== 'new' && target !== 'skip' && how !== 'chart') claimed[target] = 1; }
+  }
+
+  /* ---- template hours ---- */
+  /* map: {rowKey: dutyId | 'new' | 'skip'}. Returns what the files say about each duty's hours:
+     changes: [{key, dutyId, name, kind, now, files, count, of, days, others:[{text, n}], how:'change'|'set'|'start'}]
+     fresh:   [{rowKey, name, sheet, ranges:{sea, port}, guessed}] the new duties and their hours */
+  function hours(S, P, map) {
+    var agg = {}, fresh = [];
+    P.rows.forEach(function (r) {
+      var t = map[r.key] || r.suggest;
+      if (t === 'skip') return;
+      if (t === 'new') { fresh.push(newHours(r)); return; }
+      var a = agg[t] = agg[t] || { votes: { sea: {}, port: {} }, starts: { sea: {}, port: {} }, days: { sea: {}, port: {} } };
+      ['sea', 'port'].forEach(function (k) {
+        Object.keys(r.votes[k]).forEach(function (x) { a.votes[k][x] = (a.votes[k][x] || 0) + r.votes[k][x]; });
+        Object.keys(r.starts[k]).forEach(function (x) { a.starts[k][x] = (a.starts[k][x] || 0) + r.starts[k][x]; });
+      });
+      r.blocks.forEach(function (x) { a.days[x.day.kind][x.day.key] = 1; });
+    });
+    var changes = [];
+    Object.keys(agg).forEach(function (id) {
+      var d = S.duties[id], a = agg[id]; if (!d) return;
+      ['sea', 'port'].forEach(function (k) {
+        var now = d.ranges[k] || [], v = a.votes[k], of = sum(v), nd = Object.keys(a.days[k]).length;
+        var top = mode(v);
+        if (top) {
+          if (M.sameRanges(top, now)) return;
+          var t = T.rangesText(top);
+          changes.push({ key: id + '|' + k, dutyId: id, name: d.name, kind: k, now: now, files: top, count: v[t], of: of, days: nd, how: now.length ? 'change' : 'set',
+            others: Object.keys(v).filter(function (x) { return x !== t; }).sort(function (p, q) { return v[q] - v[p]; }).slice(0, 3).map(function (x) { return { text: x, n: v[x] }; }) });
+          return;
+        }
+        var st = a.starts[k], s0 = null;
+        Object.keys(st).forEach(function (x) { if (s0 === null || st[x] > st[s0]) s0 = x; });
+        if (s0 === null) return;
+        s0 = +s0;
+        if (now.length && now[0][0] === s0) return;
+        changes.push({ key: id + '|' + k, dutyId: id, name: d.name, kind: k, now: now, files: now.length ? shift(now, s0 - now[0][0]) : [[s0, s0 + 240]], count: st[s0], of: sum(st), days: nd,
+          how: 'start', guessed: !now.length, others: [] });
+      });
+    });
+    return { changes: changes, fresh: fresh };
+  }
+  function lastChart(d) { var c = null; d.blocks.forEach(function (b) { if (b.chart) c = b.chart; }); return c; }
+  function sum(v) { return Object.keys(v).reduce(function (a, x) { return a + v[x]; }, 0); }
+  function newHours(r) {
+    var seen = { sea: r.hours.sea, port: r.hours.port }, guessed = false;
+    ['sea', 'port'].forEach(function (k) {
+      if (seen[k]) return;
+      var st = r.starts[k], s0 = null;
+      Object.keys(st).forEach(function (x) { if (s0 === null || st[x] > st[s0]) s0 = x; });
+      if (s0 !== null) { seen[k] = [[+s0, +s0 + 240]]; guessed = true; }
+    });
+    /* a kind of day not in the files: the heading's own hours for it, or the same as the other kind */
+    ['sea', 'port'].forEach(function (k) {
+      var o = k === 'sea' ? 'port' : 'sea';
+      if (!seen[k]) seen[k] = r.split && r.both ? r.both[k] : (seen[o] || []);
+    });
+    return { rowKey: r.key, name: r.name, sheet: r.sheet, ranges: seen, guessed: guessed, stations: r.chart };
+  }
+
+  /* ---- doing it ---- */
+  /* decide: { map: {rowKey: target}, keep: {changeKey: true} (leave the template, people keep their hours),
+               names: {scheduleName: crewId|'new'|'skip'}, replace: {dayKey: true}, useChart } */
+  function apply(S, P, decide) {
+    decide = decide || {};
+    var map = {}, out = { days: [], places: 0, newDuties: [], updated: [], skipped: [] };
+    P.rows.forEach(function (r) { map[r.key] = (decide.map || {})[r.key] || r.suggest; });
+    var H = hours(S, P, map);
+
+    /* new duties, placed after the duty above them in the first file they are in */
+    var made = {}, taken = {};
+    M.dutyList(S).forEach(function (d) { taken[d.sheet + '|' + d.name.toUpperCase()] = 1; });
+    H.fresh.forEach(function (f) {
+      var nm = f.name, n = 2;
+      while (taken[f.sheet + '|' + nm]) nm = f.name + ' ' + n++;
+      taken[f.sheet + '|' + nm] = 1;
+      var id = M.rid('d');
+      S.duties[id] = { id: id, name: nm, sheet: f.sheet, ranges: { sea: f.ranges.sea, port: f.ranges.port }, target: { sea: 0, port: 0 }, order: 1e6, half: 0, stations: !!f.stations };
+      made[f.rowKey] = id; out.newDuties.push(nm);
+    });
+    var rowOf = {};
+    P.rows.forEach(function (r) { r.blocks.forEach(function (x) { rowOf[x.day.key + '|' + x.b.key] = r; }); var t = map[r.key]; r.target = t === 'new' ? made[r.key] : t === 'skip' ? null : t; });
+    var placed = {}, prev = -1;
+    P.days.forEach(function (d) {
+      d.blocks.forEach(function (b) {
+        var r = rowOf[d.key + '|' + b.key], id = r && r.target; if (!id || !S.duties[id]) return;
+        if (made[r.key] && !placed[id]) { S.duties[id].order = prev + 0.001 * (Object.keys(placed).length + 1); placed[id] = 1; }
+        prev = S.duties[id].order;
+      });
+    });
+    M.dutyList(S).forEach(function (d, k) { d.order = k; });
+
+    /* template hours: the files' most common hours, unless the manager kept ours */
+    H.changes.forEach(function (c) {
+      if (c.how !== 'set' && (decide.keep || {})[c.key]) return;
+      S.duties[c.dutyId].ranges[c.kind] = c.files.map(function (r) { return r.slice(); });
+      out.updated.push(c.name + ' (' + c.kind + ')');
+    });
+
+    /* what was chosen is remembered for the next files */
+    S.legacy = S.legacy || { map: [] };
+    P.rows.forEach(function (r) {
+      var t = r.target || 'skip', h = r.hours.port || r.hours.sea || [];
+      S.legacy.map = S.legacy.map.filter(function (x) { return !(x.sheet === r.sheet && x.canon === r.canon && (!x.ranges.length || !h.length || overlap(x.ranges, h) >= 0.5)); });
+      S.legacy.map.push({ sheet: r.sheet, canon: r.canon, ranges: h, target: t });
+    });
+
+    /* people */
+    var idOf = {};
+    Object.keys(P.names).forEach(function (nm) {
+      var x = P.names[nm], m = x.match, pick = (decide.names || {})[nm];
+      if (m.how === 'exact' || m.how === 'alias') { idOf[nm] = m.id; return; }
+      if (!pick || pick === 'skip') return;
+      if (pick === 'new') { var id = M.rid('c'); S.crew[id] = { id: id, name: N.display(nm), fromList: false, active: true, notes: '', daysOff: [], aliases: [] }; idOf[nm] = id; return; }
+      if (!S.crew[pick]) return;
+      idOf[nm] = pick;
+      var p = S.crew[pick], k = N.key(nm);
+      if (N.key(p.name) !== k && (p.aliases || []).indexOf(k) < 0) p.aliases = (p.aliases || []).concat([k]);
+    });
+
+    /* the days */
+    var list = P.days.slice().sort(function (a, b) { return a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0; });
+    var last = list.filter(function (d) { return d.blocks.some(function (b) { return b.chart; }); }).pop();   /* the station list comes from the newest chart */
+    list.forEach(function (d) {
+      if (!T.isIso(d.iso) || d.twin || (d.planned && !(decide.replace || {})[d.key])) { out.skipped.push(d); return; }
+      S.days[d.iso] = { iso: d.iso, kind: d.kind, port: d.port, assigns: [], dinner: {}, overrides: [] };
+      var seen = {};
+      d.blocks.forEach(function (b) {
+        var r = rowOf[d.key + '|' + b.key], id = r && r.target; if (!id || !S.duties[id]) return;
+        var tpl = S.duties[id].ranges[d.kind] || [];
+        b.entries.forEach(function (e) {
+          var cid = idOf[e.name]; if (!cid) return;
+          var k = cid + '|' + id; if (seen[k]) return; seen[k] = 1;
+          var a = M.addAssign(S, d.iso, cid, id, e.ranges.length && !M.sameRanges(e.ranges, tpl) ? e.ranges : null);
+          a.lead = e.lead; a.note = e.note; out.places++;
+        });
+        if (b.chart) M.importChart(S, d.iso, id, b.chart, idOf, !!decide.useChart && d === last && b.chart === lastChart(d));
+      });
+      out.days.push(d.iso);
+    });
+    return out;
+  }
+
+  var api = { clean: clean, canon: canon, similar: similar, overlap: overlap, startOf: startOf, readBook: readBook, plan: plan, hours: hours, apply: apply };
+  if (node) module.exports = api;
+  else { root.RS = root.RS || {}; root.RS.legacy = api; }
+})(typeof window !== 'undefined' ? window : this);
+</script>
 <script>/* ReCrew Scheduler: the screens. Data rules live in model.js, rest rules in rest.js; this file draws
  * the state and turns clicks and drags into changes. Every change goes through change(), which keeps an
  * undo step, saves, and redraws, so the checks are always current. */
@@ -3664,7 +4094,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       '<label class="f">Start from</label><select id="ndFrom"><option value="">An empty day (duties from the templates)</option>' +
       others.map(function (k) { return '<option value="' + k + '"' + (k === prev ? ' selected' : '') + '>The team of ' + esc(T.dateText(k, true)) + '</option>'; }).join('') + '</select>' +
       '<p class="muted" style="font-size:12.5px">The team keeps its duties; times follow the templates for the new kind of day, unless someone had personal hours.</p></div>' +
-      '<div style="display:flex;gap:8px;margin-top:10px"><button class="sbtn primary" data-act="makeday">Make the day</button><button class="sbtn" data-act="importsched">Import a schedule…</button></div>';
+      '<div style="display:flex;gap:8px;margin-top:10px"><button class="sbtn primary" data-act="makeday">Make the day</button><button class="sbtn" data-act="importsched">Import schedules…</button></div>';
   }
 
   function crewStatus(p) {
@@ -4216,62 +4646,154 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   /* ---------------- importing a schedule ---------------- */
-  function readBook(file, cb) {
+  function readBook(file, cb, onErr) {
     var fr = new FileReader();
     fr.onload = function () {
       try { cb(XLSX.read(new Uint8Array(fr.result), { type: 'array', cellStyles: true, cellDates: true, cellFormula: true, bookFiles: true })); }
-      catch (e) { toast('Could not read this file: ' + e.message, 6000); }
+      catch (e) { if (onErr) onErr(e); else toast('Could not read this file: ' + e.message, 6000); }
     };
     fr.readAsArrayBuffer(file);
   }
-  function importSchedule(file) {
-    readBook(file, function (wb) {
-      /* every room is read: the MDR's station chart is ours to plan */
-      var res = CrewParser.parseWorkbook(XLSX, wb, { allRooms: true });
-      res.charts = M.readCharts(XLSX, wb, res);
-      if (!res.entries.length) { toast('No crew names found in this file.', 5000); return; }
-      reviewImport(res, {}, file.name);
-    });
+  /* one file or many: old schedules become days on the board, and their hours teach the templates */
+  var LG = null;
+  function importSchedule(files) {
+    files = Array.prototype.slice.call(files || []);
+    var books = [], bad = [];
+    (function next(i) {
+      if (i >= files.length) {
+        if (bad.length) toast('Not read: ' + bad.join(', '), 6000);
+        if (!books.length) { if (!bad.length) toast('No crew names found in ' + (files.length > 1 ? 'these files.' : 'this file.'), 5000); return; }
+        LG = { books: books, opts: { days: {} }, map: {}, keep: {}, names: {}, replace: {}, useChart: null };
+        reviewLegacy();
+        return;
+      }
+      readBook(files[i], function (wb) {
+        try {
+          /* every room is read: the MDR's station chart is ours to plan */
+          var res = CrewParser.parseWorkbook(XLSX, wb, { allRooms: true });
+          res.charts = M.readCharts(XLSX, wb, res);
+          if (res.entries.length) books.push({ file: files[i].name, res: res }); else bad.push(files[i].name + ' (no names)');
+        } catch (e) { bad.push(files[i].name); }
+        next(i + 1);
+      }, function () { bad.push(files[i].name); next(i + 1); });
+    })(0);
   }
-  function reviewImport(res, opts, fname) {
-    var plan = M.planImport(S, res, opts);
-    var ask = Object.keys(plan.names).filter(function (k) { return plan.names[k].match.how !== 'exact' && plan.names[k].match.how !== 'alias'; });
-    var matched = Object.keys(plan.names).length - ask.length;
-    var everyone = M.crewList(S, true).map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('');
-    var rows = ask.map(function (k, i) {
-      var m = plan.names[k].match, o = m.options.map(function (op, j) { return '<option value="' + op.id + '"' + (j === 0 && op.score >= 0.75 ? ' selected' : '') + '>' + esc(S.crew[op.id].name) + ' (' + Math.round(op.score * 100) + '%)</option>'; }).join('');
-      var none = !m.options.length || m.options[0].score < 0.75;
-      return '<div><span style="flex:1"><b>' + esc(k) + '</b><br><span class="muted" style="font-size:12px">' + esc(plan.names[k].where.join(' · ')) + '</span></span><select data-nm="' + i + '">' + o +
-        '<option value="new"' + (none && !Object.keys(S.crew).length ? ' selected' : '') + '>Add as a new person (not on the master list)</option><option value="skip"' + (none && Object.keys(S.crew).length ? ' selected' : '') + '>Leave out</option>' +
-        (everyone ? '<optgroup label="Someone else">' + everyone + '</optgroup>' : '') + '</select></div>';
+  function lgDutyOptions(sel) {
+    var by = {};
+    M.dutyList(S).forEach(function (d) { (by[d.sheet] = by[d.sheet] || []).push(d); });
+    return '<option value="new"' + (sel === 'new' ? ' selected' : '') + '>➕ New duty</option><option value="skip"' + (sel === 'skip' ? ' selected' : '') + '>Leave out</option>' +
+      Object.keys(by).map(function (sh) {
+        return '<optgroup label="' + esc(sh) + '">' + by[sh].map(function (d) { return '<option value="' + d.id + '"' + (sel === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</optgroup>';
+      }).join('');
+  }
+  var HOW = { remembered: ['ok', 'as last time'], name: ['ok', 'same name'], chart: ['ok', 'station chart'], similar: ['warn', 'similar name'], new: ['', 'not in Templates'] };
+  function votesText(v, n) {
+    return Object.keys(v).sort(function (a, b) { return v[b] - v[a]; }).slice(0, n || 3).map(function (t) { return esc(t) + ' <span class="muted">×' + v[t] + '</span>'; }).join('<br>');
+  }
+  function lgCollect() {
+    if (!LG || !$('#lgForm')) return;
+    $$('[data-lgday]').forEach(function (el) {
+      var k = el.getAttribute('data-lgday'), f = el.getAttribute('data-f'), o = LG.opts.days[k] = LG.opts.days[k] || {};
+      o[f] = el.value;
+    });
+    $$('select[data-lgrow]').forEach(function (el) { LG.map[el.getAttribute('data-lgrow')] = el.value; });
+    $$('input[data-lgkeep]').forEach(function (el) { if (el.checked) LG.keep[el.getAttribute('data-lgkeep')] = el.value === 'keep'; });
+    $$('input[data-lgrep]').forEach(function (el) { LG.replace[el.getAttribute('data-lgrep')] = el.checked; });
+    $$('select[data-lgnm]').forEach(function (el) { LG.names[LG.ask[+el.getAttribute('data-lgnm')]] = el.value; });
+    if ($('#lgChart')) LG.useChart = $('#lgChart').checked;
+  }
+  function reviewLegacy() {
+    var P = RS.legacy.plan(S, LG.books, LG.opts), map = {};
+    P.rows.forEach(function (r) { map[r.key] = LG.map[r.key] || r.suggest; });
+    var H = RS.legacy.hours(S, P, map);
+    LG.P = P;
+    var days = P.days, use = days.filter(function (d) { return T.isIso(d.iso) && !d.twin && (!d.planned || LG.replace[d.key]); });
+    var dayRows = days.map(function (d) {
+      var st = !T.isIso(d.iso) ? '<span class="tag bad">Pick the date</span>'
+        : d.twin ? '<span class="tag warn">Same date as ' + esc(d.twin) + ': left out</span>'
+        : d.planned ? '<label class="tag warn" style="cursor:pointer"><input type="checkbox" data-lgrep="' + esc(d.key) + '"' + (LG.replace[d.key] ? ' checked' : '') + '> Already planned: replace it</label>'
+        : '<span class="tag ok">New day</span>';
+      return '<tr><td>' + esc(d.file) + '</td><td><input type="date" data-lgday="' + esc(d.key) + '" data-f="iso" value="' + esc(d.iso) + '"></td>' +
+        '<td><select data-lgday="' + esc(d.key) + '" data-f="kind"><option value="sea"' + (d.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (d.kind === 'port' ? ' selected' : '') + '>Port day</option></select></td>' +
+        '<td><input type="text" data-lgday="' + esc(d.key) + '" data-f="port" value="' + esc(d.port) + '"></td><td>' + st + '</td></tr>';
     }).join('');
-    dialog('Import ' + (fname || 'schedule'), '<div class="two"><div><label class="f">Day</label><input type="date" id="imIso" value="' + plan.iso + '"></div>' +
-      '<div class="two"><div><label class="f">Kind</label><select id="imKind"><option value="sea"' + (plan.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (plan.kind === 'port' ? ' selected' : '') + '>Port day</option></select></div><div><label class="f">Port</label><input type="text" id="imPort" value="' + esc(plan.port) + '"></div></div></div>' +
-      (S.days[plan.iso] ? '<p class="tag bad" style="margin-top:8px">This replaces what is planned on ' + esc(T.dateText(plan.iso, true)) + '.</p>' : '') +
-      '<p><b>' + matched + '</b> name' + (matched === 1 ? '' : 's') + ' matched to the crew list. ' + (ask.length ? '<b>' + ask.length + '</b> to confirm:' : 'Nothing to confirm.') + '</p>' +
-      (ask.length ? '<div class="list">' + rows + '</div>' : '') +
-      (plan.newDuties.length ? '<div class="sect">New duties (added to the templates)</div><div class="list">' + plan.newDuties.map(function (x) { return '<div>' + esc(x.sheet) + ' · <b>' + esc(x.name) + '</b> ' + esc(T.rangesText(x.ranges)) + '</div>'; }).join('') + '</div>' : '') +
-      plan.groups.filter(function (g) { return g.chart; }).map(function (g) {
-        var x = S.duties[g.dutyId] || plan.newDuties.filter(function (n) { return n.id === g.dutyId; })[0];
-        var dr = x ? (x.ranges[plan.kind] || x.ranges) : [];
-        return '<div class="sect">Station chart</div><p style="margin:4px 0">“' + esc(g.title) + '” → <b>' + esc(x ? x.name : '') + '</b> · ' + g.chart.length + ' rows, ' + g.chart.filter(function (r) { return r.closed; }).length + ' closed.' +
-          (g.start != null && S.duties[g.dutyId] && dr.length && dr[0][0] !== g.start ? ' <span class="tag warn">The file says ' + T.fmt(g.start) + '; ' + esc(x.name) + ' starts ' + T.fmt(dr[0][0]) + ' in Templates</span>' : '') +
-          (g.start != null && !S.duties[g.dutyId] ? ' <span class="tag warn">Only a start time in the file: ' + T.fmt(g.start) + ', 4 hours assumed. Check it in Templates.</span>' : '') + '</p>' +
-          (plan.chartDiffers ? '<label class="f"><input type="checkbox" id="imChart" checked> Use this file\'s ' + g.chart.filter(function (r) { return r.label || r.tables; }).length + ' stations and tables as the station list (Templates)</label>' : '');
-      }).join('') +
-      (res.warnings.length ? '<details style="margin-top:10px"><summary class="muted">' + res.warnings.length + ' note' + (res.warnings.length > 1 ? 's' : '') + ' from the reader</summary><ul>' + res.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : ''),
-      [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Import', cls: 'primary' }],
+    var dutyRows = P.rows.map(function (r) {
+      var sel = map[r.key], how = sel === r.suggest ? HOW[r.how] : ['', 'your choice'];
+      var seen = r.votes.sea, port = r.votes.port, hv = Object.keys(port).length || !Object.keys(seen).length ? port : seen;
+      var hours = Object.keys(hv).length ? votesText(hv) : Object.keys(r.starts.port).concat(Object.keys(r.starts.sea)).length ? 'starts ' + T.fmt(+Object.keys(r.starts.port).concat(Object.keys(r.starts.sea))[0]) : '<span class="muted">no hours</span>';
+      return '<tr' + (sel === 'skip' ? ' class="lgoff"' : '') + '><td><b title="' + esc(r.titles.join('\n')) + '">' + esc(r.name) + '</b>' +
+        (r.also.length ? '<br><span class="muted" style="font-size:12px">with ' + esc(r.also.join(' · ')) + '</span>' : '') +
+        (r.titles.length > 1 ? '<br><span class="muted" style="font-size:12px">written ' + r.titles.length + ' ways</span>' : '') + '</td>' +
+        '<td>' + esc(r.sheet) + '</td><td class="mono">' + hours + '</td><td>' + r.nDays + ' day' + (r.nDays > 1 ? 's' : '') + '<br><span class="muted">' + r.people + ' places</span></td>' +
+        '<td><select data-lgrow="' + esc(r.key) + '">' + lgDutyOptions(sel) + '</select><br><span class="tag ' + how[0] + '">' + how[1] + (r.how === 'similar' && sel === r.suggest ? ' ' + Math.round(r.score * 100) + '%' : '') + '</span></td></tr>';
+    }).join('');
+    var KIND = { sea: 'Sea days', port: 'Port days' };
+    var changes = H.changes.map(function (c) {
+      var keep = !!LG.keep[c.key], why = c.how === 'start' ? 'the files start at ' + T.fmt(c.files[0][0]) + ' (' + c.count + ' of ' + c.of + ' people)'
+        : c.count + ' of ' + c.of + ' places on ' + c.days + ' day' + (c.days > 1 ? 's' : '') + (c.others.length ? '; also ' + c.others.map(function (o) { return o.text + ' ×' + o.n; }).join(', ') : '');
+      return '<div class="lgch"><div><b>' + esc(c.name) + '</b> · ' + KIND[c.kind] + '<br><span class="mono">' + (c.now.length ? esc(T.rangesText(c.now)) : '<span class="muted">none</span>') + ' → <b>' + esc(T.rangesText(c.files)) + '</b></span>' +
+        (c.guessed ? ' <span class="tag warn">4 hours assumed</span>' : '') + '<br><span class="muted" style="font-size:12px">' + esc(why) + '</span></div>' +
+        (c.how === 'set' ? '<span class="tag ok">will be set</span>' :
+          '<div class="lgpick"><label><input type="radio" name="k' + esc(c.key) + '" data-lgkeep="' + esc(c.key) + '" value="update"' + (keep ? '' : ' checked') + '> Update the template</label>' +
+          '<label><input type="radio" name="k' + esc(c.key) + '" data-lgkeep="' + esc(c.key) + '" value="keep"' + (keep ? ' checked' : '') + '> Keep ours (those people get their own hours)</label></div>') + '</div>';
+    }).join('');
+    var fresh = H.fresh.map(function (f) {
+      var same = M.sameRanges(f.ranges.sea, f.ranges.port);
+      return '<div><span style="flex:1"><b>' + esc(f.name) + '</b> <span class="muted">' + esc(f.sheet) + '</span></span>' +
+        (!f.ranges.port.length && !f.ranges.sea.length ? '<span class="tag bad">no hours in the files: set them in Templates</span>' : f.guessed ? '<span class="tag warn">start only: 4 hours assumed</span>' : '') +
+        '<span class="mono">' + (same ? esc(T.rangesText(f.ranges.port)) : 'sea ' + esc(T.rangesText(f.ranges.sea)) + ' · port ' + esc(T.rangesText(f.ranges.port))) + '</span></div>';
+    }).join('');
+    /* names, once for all the files */
+    var ask = LG.ask = Object.keys(P.names).filter(function (k) { return P.names[k].match.how !== 'exact' && P.names[k].match.how !== 'alias'; });
+    var matched = Object.keys(P.names).length - ask.length, anyCrew = Object.keys(S.crew).length;
+    var everyone = M.crewList(S, true).map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('');
+    var nameRows = ask.map(function (k, i) {
+      var m = P.names[k].match, was = LG.names[k];
+      var none = !m.options.length || m.options[0].score < 0.75, def = was || (!none ? m.options[0].id : anyCrew ? 'skip' : 'new');
+      var o = m.options.map(function (op) { return '<option value="' + op.id + '"' + (def === op.id ? ' selected' : '') + '>' + esc(S.crew[op.id].name) + ' (' + Math.round(op.score * 100) + '%)</option>'; }).join('');
+      return '<div><span style="flex:1"><b>' + esc(k) + '</b><br><span class="muted" style="font-size:12px">' + esc(P.names[k].where.slice(0, 3).join(' · ')) + ' · ' + Object.keys(P.names[k].days).length + ' day(s)</span></span><select data-lgnm="' + i + '">' + o +
+        '<option value="new"' + (def === 'new' ? ' selected' : '') + '>Add as a new person (not on the master list)</option><option value="skip"' + (def === 'skip' ? ' selected' : '') + '>Leave out</option>' +
+        (everyone ? '<optgroup label="Someone else">' + everyone.replace('value="' + def + '"', 'value="' + def + '" selected') + '</optgroup>' : '') + '</select></div>';
+    }).join('');
+    var nNew = P.rows.filter(function (r) { return map[r.key] === 'new'; }).length, nSkip = P.rows.filter(function (r) { return map[r.key] === 'skip'; }).length;
+    var warn = [];
+    days.forEach(function (d) { (d.warnings || []).forEach(function (w) { if (warn.indexOf(w) < 0) warn.push(w); }); });
+    var scroll = $('#dlg .db') ? $('#dlg .db').scrollTop : 0;
+    dialog('Import old schedules', '<div id="lgForm">' +
+      '<p style="margin-top:0"><b>' + LG.books.length + '</b> file' + (LG.books.length > 1 ? 's' : '') + ', <b>' + days.length + '</b> day' + (days.length > 1 ? 's' : '') + ', <b>' + P.rows.length + '</b> duties found (' +
+        (P.rows.length - nNew - nSkip) + ' known, ' + nNew + ' new' + (nSkip ? ', ' + nSkip + ' left out' : '') + '), <b>' + Object.keys(P.names).length + '</b> names. Check each part below, then import.</p>' +
+      '<div class="sect">1. Days</div><table class="grid lgt"><tr><th>File</th><th>Date</th><th>Kind</th><th>Port</th><th></th></tr>' + dayRows + '</table>' +
+      '<div class="sect">2. Duties</div><p class="muted" style="margin:0 0 6px">Every heading of the files, grouped by name and hours. A duty the files split in time (11:30-13:30, then 13:30-15:30) stays two duties. Choices are remembered for the next files.</p>' +
+      '<div class="lgwrap"><table class="grid lgt"><tr><th>In the files</th><th>Where</th><th>Hours worked</th><th>Seen</th><th>Goes to</th></tr>' + dutyRows + '</table></div>' +
+      '<div class="sect">3. Template hours</div>' + (changes ? '<p class="muted" style="margin:0 0 6px">The hours most people worked in the files, where they differ from Templates.</p><div class="lgchs">' + changes + '</div>' : '<p class="muted" style="margin:0">The files agree with the hours in Templates.</p>') +
+      (fresh ? '<div class="sect">New duties for Templates</div><div class="list">' + fresh + '</div>' : '') +
+      '<div class="sect">4. Names</div><p style="margin:0 0 6px"><b>' + matched + '</b> matched to the crew list. ' + (ask.length ? '<b>' + ask.length + '</b> to confirm:' : 'Nothing to confirm.') +
+        (!anyCrew ? ' <span class="tag warn">Tip: import the crew master list first (Roster), then names match by themselves</span>' : '') + '</p>' +
+      (ask.length ? '<div class="list" style="max-height:320px">' + nameRows + '</div>' : '') +
+      (P.chartDiffers ? '<div class="sect">Station chart</div><label class="f"><input type="checkbox" id="lgChart"' + (LG.useChart !== false ? ' checked' : '') + '> Use the newest file\'s ' + P.chartRows + ' stations and tables as the station list (Templates)</label>' : '') +
+      (warn.length ? '<details style="margin-top:10px"><summary class="muted">' + warn.length + ' note' + (warn.length > 1 ? 's' : '') + ' from the reader</summary><ul>' + warn.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : '') +
+      '</div>',
+      [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: use.length ? 'Import ' + use.length + ' day' + (use.length > 1 ? 's' : '') : 'Nothing to import', cls: 'primary' }],
       function (act) {
-        if (act === 'cancel') return closeDlg();
-        var iso = $('#imIso').value, kind = $('#imKind').value, port = $('#imPort').value.trim();
-        if (iso !== plan.iso || kind !== plan.kind) { reviewImport(res, { iso: iso, kind: kind }, fname); return; }
-        var decide = {};
-        $$('select[data-nm]').forEach(function (s) { decide[ask[+s.getAttribute('data-nm')]] = s.value; });
-        decide.__useChart = !!($('#imChart') && $('#imChart').checked);
-        closeDlg();
-        change(function () { plan.port = port; M.applyImport(S, plan, decide); ui.iso = plan.iso; ui.tab = 'board'; });
-        toast('Imported ' + day().assigns.length + ' places on ' + T.dateText(plan.iso) + '.');
+        if (act === 'cancel') { LG = null; return closeDlg(); }
+        lgCollect();
+        var D = LG.P;
+        if (D.days.some(function (d) { return !T.isIso(d.iso); })) { toast('Pick a date for every file.'); return; }
+        var decide = { map: LG.map, keep: LG.keep, names: LG.names, replace: LG.replace, useChart: LG.useChart !== false };
+        if (!D.days.some(function (d) { return !d.twin && (!d.planned || LG.replace[d.key]); })) { toast('Every day is already planned. Tick "replace" to import it again.'); return; }
+        closeDlg(); LG = null;
+        var out;
+        change(function () { out = RS.legacy.apply(S, D, decide); if (out.days.length) ui.iso = out.days[out.days.length - 1]; ui.tab = 'board'; });
+        toast('Imported ' + out.days.length + ' day' + (out.days.length > 1 ? 's' : '') + ', ' + out.places + ' places' +
+          (out.newDuties.length ? ', ' + out.newDuties.length + ' new duties' : '') + (out.updated.length ? ', ' + out.updated.length + ' template hours updated' : '') + '.', 6000);
       });
+    $('#dlg').classList.add('wide');
+    if ($('#dlg .db')) $('#dlg .db').scrollTop = scroll;
+  }
+  function lgChanged(t) {
+    if (!LG || !t.closest || !t.closest('#lgForm')) return false;
+    if (t.hasAttribute('data-lgday') || t.hasAttribute('data-lgrow') || t.hasAttribute('data-lgrep')) { lgCollect(); reviewLegacy(); return true; }
+    return false;
   }
 
   /* ---------------- master list import ---------------- */
@@ -4590,7 +5112,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (t.id === 'pickMulti') { ui.multi = t.checked; if (!t.checked && ui.picks.length < 2) clearPicks(); renderCrewList(); return; }
     if (t.id === 'pickDuty') { if (t.value) assignPicked(t.value); return; }
     if (t.id === 'showGone') { ui.showGone = t.checked; renderRoster(); return; }
-    if (t.id === 'fileSched' && t.files[0]) return importSchedule(t.files[0]);
+    if (lgChanged(t)) return;
+    if (t.id === 'fileSched' && t.files.length) return importSchedule(t.files);
     if (t.id === 'fileMaster' && t.files[0]) return importMaster(t.files[0]);
     if (t.id === 'fileBackup' && t.files[0]) return restore(t.files[0]);
     if (t.hasAttribute('data-din')) { var c = t.getAttribute('data-din'); change(function () { S.crew[c].dinner = t.checked; }); return; }

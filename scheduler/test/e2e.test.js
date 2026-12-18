@@ -69,15 +69,15 @@ test('re-import shows exactly the changes and keeps notes', async () => {
 
 test('importing the Dec 6 schedule: every name matched or asked about', async () => {
   await page.setInputFiles('#fileSched', path.join(FIX, 'demo-schedule-dec6.xlsx'));
-  await page.waitForSelector('#dlg[open] >> text=Import demo-schedule-dec6.xlsx');
-  const asked = await page.locator('#dlg select[data-nm]').count();
+  await page.waitForSelector('#dlg[open] >> text=Import old schedules');
+  const asked = await page.locator('#dlg select[data-lgnm]').count();
   const body = await page.locator('#dlg .db').innerText();
-  const matched = +body.match(/(\d+) names? matched/)[1];
+  const matched = +body.match(/(\d+) matched to the crew list/)[1];
   /* typos, a missing middle name, CAPS-only spelling handled; the made-up typos are asked about */
   assert.ok(asked >= 1 && asked <= 6, 'asked ' + asked);
   assert.ok(matched >= 45, 'matched ' + matched);
   await page.screenshot({ path: path.join(SHOTS, 'import.png') });
-  await dlgButton('Import');
+  await dlgButton('Import 1 day');
   const S = await state();
   const day = S.days['2026-12-06'];
   assert.ok(day && day.kind === 'port' && day.port === 'St Lucia');
@@ -493,6 +493,25 @@ test('master list filter: ticks are kept even when the import is cancelled', asy
   assert.ok(await page.locator('#dlg input[data-f="department"][value="Restaurant"]').isChecked());
   assert.ok(await page.locator('#dlg >> text=Your ticks from last time are kept').count());
   await dlgButton('Cancel');
+});
+
+test('old schedules: a planned day is kept unless replaced; a duty left out stays out after re-drawing', async () => {
+  await page.setInputFiles('#fileSched', [path.join(FIX, 'demo-schedule-dec6.xlsx')]);
+  await page.waitForSelector('#dlg[open] >> text=Import old schedules');
+  assert.match(await page.locator('#dlg .df').innerText(), /Nothing to import/);
+  await page.locator('#dlg input[data-lgrep]').check();
+  await page.waitForSelector('#dlg .df button:has-text("Import 1 day")');
+  const sel = page.locator('#dlg select[data-lgrow]').nth(1);
+  const key = await sel.getAttribute('data-lgrow');
+  await sel.selectOption('skip');
+  await page.waitForSelector('#dlg tr.lgoff');
+  assert.strictEqual(await page.locator('#dlg select[data-lgrow="' + key + '"]').inputValue(), 'skip');
+  assert.ok(await page.locator('#dlg input[data-lgrep]').isChecked(), 'the tick survives re-drawing');
+  await page.screenshot({ path: path.join(SHOTS, 'legacy.png') });
+  await dlgButton('Import 1 day');
+  const S = await state();
+  assert.ok(S.legacy.map.some(m => m.target === 'skip'), 'the choice is remembered');
+  assert.ok(S.days['2026-12-06'].assigns.length >= 40);
 });
 
 test('no script errors', () => { assert.deepStrictEqual(errors, []); });

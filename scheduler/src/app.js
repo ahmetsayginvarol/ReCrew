@@ -317,7 +317,7 @@
       '<label class="f">Start from</label><select id="ndFrom"><option value="">An empty day (duties from the templates)</option>' +
       others.map(function (k) { return '<option value="' + k + '"' + (k === prev ? ' selected' : '') + '>The team of ' + esc(T.dateText(k, true)) + '</option>'; }).join('') + '</select>' +
       '<p class="muted" style="font-size:12.5px">The team keeps its duties; times follow the templates for the new kind of day, unless someone had personal hours.</p></div>' +
-      '<div style="display:flex;gap:8px;margin-top:10px"><button class="sbtn primary" data-act="makeday">Make the day</button><button class="sbtn" data-act="importsched">Import a schedule…</button></div>';
+      '<div style="display:flex;gap:8px;margin-top:10px"><button class="sbtn primary" data-act="makeday">Make the day</button><button class="sbtn" data-act="importsched">Import schedules…</button></div>';
   }
 
   function crewStatus(p) {
@@ -869,62 +869,154 @@
   }
 
   /* ---------------- importing a schedule ---------------- */
-  function readBook(file, cb) {
+  function readBook(file, cb, onErr) {
     var fr = new FileReader();
     fr.onload = function () {
       try { cb(XLSX.read(new Uint8Array(fr.result), { type: 'array', cellStyles: true, cellDates: true, cellFormula: true, bookFiles: true })); }
-      catch (e) { toast('Could not read this file: ' + e.message, 6000); }
+      catch (e) { if (onErr) onErr(e); else toast('Could not read this file: ' + e.message, 6000); }
     };
     fr.readAsArrayBuffer(file);
   }
-  function importSchedule(file) {
-    readBook(file, function (wb) {
-      /* every room is read: the MDR's station chart is ours to plan */
-      var res = CrewParser.parseWorkbook(XLSX, wb, { allRooms: true });
-      res.charts = M.readCharts(XLSX, wb, res);
-      if (!res.entries.length) { toast('No crew names found in this file.', 5000); return; }
-      reviewImport(res, {}, file.name);
-    });
+  /* one file or many: old schedules become days on the board, and their hours teach the templates */
+  var LG = null;
+  function importSchedule(files) {
+    files = Array.prototype.slice.call(files || []);
+    var books = [], bad = [];
+    (function next(i) {
+      if (i >= files.length) {
+        if (bad.length) toast('Not read: ' + bad.join(', '), 6000);
+        if (!books.length) { if (!bad.length) toast('No crew names found in ' + (files.length > 1 ? 'these files.' : 'this file.'), 5000); return; }
+        LG = { books: books, opts: { days: {} }, map: {}, keep: {}, names: {}, replace: {}, useChart: null };
+        reviewLegacy();
+        return;
+      }
+      readBook(files[i], function (wb) {
+        try {
+          /* every room is read: the MDR's station chart is ours to plan */
+          var res = CrewParser.parseWorkbook(XLSX, wb, { allRooms: true });
+          res.charts = M.readCharts(XLSX, wb, res);
+          if (res.entries.length) books.push({ file: files[i].name, res: res }); else bad.push(files[i].name + ' (no names)');
+        } catch (e) { bad.push(files[i].name); }
+        next(i + 1);
+      }, function () { bad.push(files[i].name); next(i + 1); });
+    })(0);
   }
-  function reviewImport(res, opts, fname) {
-    var plan = M.planImport(S, res, opts);
-    var ask = Object.keys(plan.names).filter(function (k) { return plan.names[k].match.how !== 'exact' && plan.names[k].match.how !== 'alias'; });
-    var matched = Object.keys(plan.names).length - ask.length;
-    var everyone = M.crewList(S, true).map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('');
-    var rows = ask.map(function (k, i) {
-      var m = plan.names[k].match, o = m.options.map(function (op, j) { return '<option value="' + op.id + '"' + (j === 0 && op.score >= 0.75 ? ' selected' : '') + '>' + esc(S.crew[op.id].name) + ' (' + Math.round(op.score * 100) + '%)</option>'; }).join('');
-      var none = !m.options.length || m.options[0].score < 0.75;
-      return '<div><span style="flex:1"><b>' + esc(k) + '</b><br><span class="muted" style="font-size:12px">' + esc(plan.names[k].where.join(' · ')) + '</span></span><select data-nm="' + i + '">' + o +
-        '<option value="new"' + (none && !Object.keys(S.crew).length ? ' selected' : '') + '>Add as a new person (not on the master list)</option><option value="skip"' + (none && Object.keys(S.crew).length ? ' selected' : '') + '>Leave out</option>' +
-        (everyone ? '<optgroup label="Someone else">' + everyone + '</optgroup>' : '') + '</select></div>';
+  function lgDutyOptions(sel) {
+    var by = {};
+    M.dutyList(S).forEach(function (d) { (by[d.sheet] = by[d.sheet] || []).push(d); });
+    return '<option value="new"' + (sel === 'new' ? ' selected' : '') + '>➕ New duty</option><option value="skip"' + (sel === 'skip' ? ' selected' : '') + '>Leave out</option>' +
+      Object.keys(by).map(function (sh) {
+        return '<optgroup label="' + esc(sh) + '">' + by[sh].map(function (d) { return '<option value="' + d.id + '"' + (sel === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</optgroup>';
+      }).join('');
+  }
+  var HOW = { remembered: ['ok', 'as last time'], name: ['ok', 'same name'], chart: ['ok', 'station chart'], similar: ['warn', 'similar name'], new: ['', 'not in Templates'] };
+  function votesText(v, n) {
+    return Object.keys(v).sort(function (a, b) { return v[b] - v[a]; }).slice(0, n || 3).map(function (t) { return esc(t) + ' <span class="muted">×' + v[t] + '</span>'; }).join('<br>');
+  }
+  function lgCollect() {
+    if (!LG || !$('#lgForm')) return;
+    $$('[data-lgday]').forEach(function (el) {
+      var k = el.getAttribute('data-lgday'), f = el.getAttribute('data-f'), o = LG.opts.days[k] = LG.opts.days[k] || {};
+      o[f] = el.value;
+    });
+    $$('select[data-lgrow]').forEach(function (el) { LG.map[el.getAttribute('data-lgrow')] = el.value; });
+    $$('input[data-lgkeep]').forEach(function (el) { if (el.checked) LG.keep[el.getAttribute('data-lgkeep')] = el.value === 'keep'; });
+    $$('input[data-lgrep]').forEach(function (el) { LG.replace[el.getAttribute('data-lgrep')] = el.checked; });
+    $$('select[data-lgnm]').forEach(function (el) { LG.names[LG.ask[+el.getAttribute('data-lgnm')]] = el.value; });
+    if ($('#lgChart')) LG.useChart = $('#lgChart').checked;
+  }
+  function reviewLegacy() {
+    var P = RS.legacy.plan(S, LG.books, LG.opts), map = {};
+    P.rows.forEach(function (r) { map[r.key] = LG.map[r.key] || r.suggest; });
+    var H = RS.legacy.hours(S, P, map);
+    LG.P = P;
+    var days = P.days, use = days.filter(function (d) { return T.isIso(d.iso) && !d.twin && (!d.planned || LG.replace[d.key]); });
+    var dayRows = days.map(function (d) {
+      var st = !T.isIso(d.iso) ? '<span class="tag bad">Pick the date</span>'
+        : d.twin ? '<span class="tag warn">Same date as ' + esc(d.twin) + ': left out</span>'
+        : d.planned ? '<label class="tag warn" style="cursor:pointer"><input type="checkbox" data-lgrep="' + esc(d.key) + '"' + (LG.replace[d.key] ? ' checked' : '') + '> Already planned: replace it</label>'
+        : '<span class="tag ok">New day</span>';
+      return '<tr><td>' + esc(d.file) + '</td><td><input type="date" data-lgday="' + esc(d.key) + '" data-f="iso" value="' + esc(d.iso) + '"></td>' +
+        '<td><select data-lgday="' + esc(d.key) + '" data-f="kind"><option value="sea"' + (d.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (d.kind === 'port' ? ' selected' : '') + '>Port day</option></select></td>' +
+        '<td><input type="text" data-lgday="' + esc(d.key) + '" data-f="port" value="' + esc(d.port) + '"></td><td>' + st + '</td></tr>';
     }).join('');
-    dialog('Import ' + (fname || 'schedule'), '<div class="two"><div><label class="f">Day</label><input type="date" id="imIso" value="' + plan.iso + '"></div>' +
-      '<div class="two"><div><label class="f">Kind</label><select id="imKind"><option value="sea"' + (plan.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (plan.kind === 'port' ? ' selected' : '') + '>Port day</option></select></div><div><label class="f">Port</label><input type="text" id="imPort" value="' + esc(plan.port) + '"></div></div></div>' +
-      (S.days[plan.iso] ? '<p class="tag bad" style="margin-top:8px">This replaces what is planned on ' + esc(T.dateText(plan.iso, true)) + '.</p>' : '') +
-      '<p><b>' + matched + '</b> name' + (matched === 1 ? '' : 's') + ' matched to the crew list. ' + (ask.length ? '<b>' + ask.length + '</b> to confirm:' : 'Nothing to confirm.') + '</p>' +
-      (ask.length ? '<div class="list">' + rows + '</div>' : '') +
-      (plan.newDuties.length ? '<div class="sect">New duties (added to the templates)</div><div class="list">' + plan.newDuties.map(function (x) { return '<div>' + esc(x.sheet) + ' · <b>' + esc(x.name) + '</b> ' + esc(T.rangesText(x.ranges)) + '</div>'; }).join('') + '</div>' : '') +
-      plan.groups.filter(function (g) { return g.chart; }).map(function (g) {
-        var x = S.duties[g.dutyId] || plan.newDuties.filter(function (n) { return n.id === g.dutyId; })[0];
-        var dr = x ? (x.ranges[plan.kind] || x.ranges) : [];
-        return '<div class="sect">Station chart</div><p style="margin:4px 0">“' + esc(g.title) + '” → <b>' + esc(x ? x.name : '') + '</b> · ' + g.chart.length + ' rows, ' + g.chart.filter(function (r) { return r.closed; }).length + ' closed.' +
-          (g.start != null && S.duties[g.dutyId] && dr.length && dr[0][0] !== g.start ? ' <span class="tag warn">The file says ' + T.fmt(g.start) + '; ' + esc(x.name) + ' starts ' + T.fmt(dr[0][0]) + ' in Templates</span>' : '') +
-          (g.start != null && !S.duties[g.dutyId] ? ' <span class="tag warn">Only a start time in the file: ' + T.fmt(g.start) + ', 4 hours assumed. Check it in Templates.</span>' : '') + '</p>' +
-          (plan.chartDiffers ? '<label class="f"><input type="checkbox" id="imChart" checked> Use this file\'s ' + g.chart.filter(function (r) { return r.label || r.tables; }).length + ' stations and tables as the station list (Templates)</label>' : '');
-      }).join('') +
-      (res.warnings.length ? '<details style="margin-top:10px"><summary class="muted">' + res.warnings.length + ' note' + (res.warnings.length > 1 ? 's' : '') + ' from the reader</summary><ul>' + res.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : ''),
-      [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Import', cls: 'primary' }],
+    var dutyRows = P.rows.map(function (r) {
+      var sel = map[r.key], how = sel === r.suggest ? HOW[r.how] : ['', 'your choice'];
+      var seen = r.votes.sea, port = r.votes.port, hv = Object.keys(port).length || !Object.keys(seen).length ? port : seen;
+      var hours = Object.keys(hv).length ? votesText(hv) : Object.keys(r.starts.port).concat(Object.keys(r.starts.sea)).length ? 'starts ' + T.fmt(+Object.keys(r.starts.port).concat(Object.keys(r.starts.sea))[0]) : '<span class="muted">no hours</span>';
+      return '<tr' + (sel === 'skip' ? ' class="lgoff"' : '') + '><td><b title="' + esc(r.titles.join('\n')) + '">' + esc(r.name) + '</b>' +
+        (r.also.length ? '<br><span class="muted" style="font-size:12px">with ' + esc(r.also.join(' · ')) + '</span>' : '') +
+        (r.titles.length > 1 ? '<br><span class="muted" style="font-size:12px">written ' + r.titles.length + ' ways</span>' : '') + '</td>' +
+        '<td>' + esc(r.sheet) + '</td><td class="mono">' + hours + '</td><td>' + r.nDays + ' day' + (r.nDays > 1 ? 's' : '') + '<br><span class="muted">' + r.people + ' places</span></td>' +
+        '<td><select data-lgrow="' + esc(r.key) + '">' + lgDutyOptions(sel) + '</select><br><span class="tag ' + how[0] + '">' + how[1] + (r.how === 'similar' && sel === r.suggest ? ' ' + Math.round(r.score * 100) + '%' : '') + '</span></td></tr>';
+    }).join('');
+    var KIND = { sea: 'Sea days', port: 'Port days' };
+    var changes = H.changes.map(function (c) {
+      var keep = !!LG.keep[c.key], why = c.how === 'start' ? 'the files start at ' + T.fmt(c.files[0][0]) + ' (' + c.count + ' of ' + c.of + ' people)'
+        : c.count + ' of ' + c.of + ' places on ' + c.days + ' day' + (c.days > 1 ? 's' : '') + (c.others.length ? '; also ' + c.others.map(function (o) { return o.text + ' ×' + o.n; }).join(', ') : '');
+      return '<div class="lgch"><div><b>' + esc(c.name) + '</b> · ' + KIND[c.kind] + '<br><span class="mono">' + (c.now.length ? esc(T.rangesText(c.now)) : '<span class="muted">none</span>') + ' → <b>' + esc(T.rangesText(c.files)) + '</b></span>' +
+        (c.guessed ? ' <span class="tag warn">4 hours assumed</span>' : '') + '<br><span class="muted" style="font-size:12px">' + esc(why) + '</span></div>' +
+        (c.how === 'set' ? '<span class="tag ok">will be set</span>' :
+          '<div class="lgpick"><label><input type="radio" name="k' + esc(c.key) + '" data-lgkeep="' + esc(c.key) + '" value="update"' + (keep ? '' : ' checked') + '> Update the template</label>' +
+          '<label><input type="radio" name="k' + esc(c.key) + '" data-lgkeep="' + esc(c.key) + '" value="keep"' + (keep ? ' checked' : '') + '> Keep ours (those people get their own hours)</label></div>') + '</div>';
+    }).join('');
+    var fresh = H.fresh.map(function (f) {
+      var same = M.sameRanges(f.ranges.sea, f.ranges.port);
+      return '<div><span style="flex:1"><b>' + esc(f.name) + '</b> <span class="muted">' + esc(f.sheet) + '</span></span>' +
+        (!f.ranges.port.length && !f.ranges.sea.length ? '<span class="tag bad">no hours in the files: set them in Templates</span>' : f.guessed ? '<span class="tag warn">start only: 4 hours assumed</span>' : '') +
+        '<span class="mono">' + (same ? esc(T.rangesText(f.ranges.port)) : 'sea ' + esc(T.rangesText(f.ranges.sea)) + ' · port ' + esc(T.rangesText(f.ranges.port))) + '</span></div>';
+    }).join('');
+    /* names, once for all the files */
+    var ask = LG.ask = Object.keys(P.names).filter(function (k) { return P.names[k].match.how !== 'exact' && P.names[k].match.how !== 'alias'; });
+    var matched = Object.keys(P.names).length - ask.length, anyCrew = Object.keys(S.crew).length;
+    var everyone = M.crewList(S, true).map(function (p) { return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join('');
+    var nameRows = ask.map(function (k, i) {
+      var m = P.names[k].match, was = LG.names[k];
+      var none = !m.options.length || m.options[0].score < 0.75, def = was || (!none ? m.options[0].id : anyCrew ? 'skip' : 'new');
+      var o = m.options.map(function (op) { return '<option value="' + op.id + '"' + (def === op.id ? ' selected' : '') + '>' + esc(S.crew[op.id].name) + ' (' + Math.round(op.score * 100) + '%)</option>'; }).join('');
+      return '<div><span style="flex:1"><b>' + esc(k) + '</b><br><span class="muted" style="font-size:12px">' + esc(P.names[k].where.slice(0, 3).join(' · ')) + ' · ' + Object.keys(P.names[k].days).length + ' day(s)</span></span><select data-lgnm="' + i + '">' + o +
+        '<option value="new"' + (def === 'new' ? ' selected' : '') + '>Add as a new person (not on the master list)</option><option value="skip"' + (def === 'skip' ? ' selected' : '') + '>Leave out</option>' +
+        (everyone ? '<optgroup label="Someone else">' + everyone.replace('value="' + def + '"', 'value="' + def + '" selected') + '</optgroup>' : '') + '</select></div>';
+    }).join('');
+    var nNew = P.rows.filter(function (r) { return map[r.key] === 'new'; }).length, nSkip = P.rows.filter(function (r) { return map[r.key] === 'skip'; }).length;
+    var warn = [];
+    days.forEach(function (d) { (d.warnings || []).forEach(function (w) { if (warn.indexOf(w) < 0) warn.push(w); }); });
+    var scroll = $('#dlg .db') ? $('#dlg .db').scrollTop : 0;
+    dialog('Import old schedules', '<div id="lgForm">' +
+      '<p style="margin-top:0"><b>' + LG.books.length + '</b> file' + (LG.books.length > 1 ? 's' : '') + ', <b>' + days.length + '</b> day' + (days.length > 1 ? 's' : '') + ', <b>' + P.rows.length + '</b> duties found (' +
+        (P.rows.length - nNew - nSkip) + ' known, ' + nNew + ' new' + (nSkip ? ', ' + nSkip + ' left out' : '') + '), <b>' + Object.keys(P.names).length + '</b> names. Check each part below, then import.</p>' +
+      '<div class="sect">1. Days</div><table class="grid lgt"><tr><th>File</th><th>Date</th><th>Kind</th><th>Port</th><th></th></tr>' + dayRows + '</table>' +
+      '<div class="sect">2. Duties</div><p class="muted" style="margin:0 0 6px">Every heading of the files, grouped by name and hours. A duty the files split in time (11:30-13:30, then 13:30-15:30) stays two duties. Choices are remembered for the next files.</p>' +
+      '<div class="lgwrap"><table class="grid lgt"><tr><th>In the files</th><th>Where</th><th>Hours worked</th><th>Seen</th><th>Goes to</th></tr>' + dutyRows + '</table></div>' +
+      '<div class="sect">3. Template hours</div>' + (changes ? '<p class="muted" style="margin:0 0 6px">The hours most people worked in the files, where they differ from Templates.</p><div class="lgchs">' + changes + '</div>' : '<p class="muted" style="margin:0">The files agree with the hours in Templates.</p>') +
+      (fresh ? '<div class="sect">New duties for Templates</div><div class="list">' + fresh + '</div>' : '') +
+      '<div class="sect">4. Names</div><p style="margin:0 0 6px"><b>' + matched + '</b> matched to the crew list. ' + (ask.length ? '<b>' + ask.length + '</b> to confirm:' : 'Nothing to confirm.') +
+        (!anyCrew ? ' <span class="tag warn">Tip: import the crew master list first (Roster), then names match by themselves</span>' : '') + '</p>' +
+      (ask.length ? '<div class="list" style="max-height:320px">' + nameRows + '</div>' : '') +
+      (P.chartDiffers ? '<div class="sect">Station chart</div><label class="f"><input type="checkbox" id="lgChart"' + (LG.useChart !== false ? ' checked' : '') + '> Use the newest file\'s ' + P.chartRows + ' stations and tables as the station list (Templates)</label>' : '') +
+      (warn.length ? '<details style="margin-top:10px"><summary class="muted">' + warn.length + ' note' + (warn.length > 1 ? 's' : '') + ' from the reader</summary><ul>' + warn.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : '') +
+      '</div>',
+      [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: use.length ? 'Import ' + use.length + ' day' + (use.length > 1 ? 's' : '') : 'Nothing to import', cls: 'primary' }],
       function (act) {
-        if (act === 'cancel') return closeDlg();
-        var iso = $('#imIso').value, kind = $('#imKind').value, port = $('#imPort').value.trim();
-        if (iso !== plan.iso || kind !== plan.kind) { reviewImport(res, { iso: iso, kind: kind }, fname); return; }
-        var decide = {};
-        $$('select[data-nm]').forEach(function (s) { decide[ask[+s.getAttribute('data-nm')]] = s.value; });
-        decide.__useChart = !!($('#imChart') && $('#imChart').checked);
-        closeDlg();
-        change(function () { plan.port = port; M.applyImport(S, plan, decide); ui.iso = plan.iso; ui.tab = 'board'; });
-        toast('Imported ' + day().assigns.length + ' places on ' + T.dateText(plan.iso) + '.');
+        if (act === 'cancel') { LG = null; return closeDlg(); }
+        lgCollect();
+        var D = LG.P;
+        if (D.days.some(function (d) { return !T.isIso(d.iso); })) { toast('Pick a date for every file.'); return; }
+        var decide = { map: LG.map, keep: LG.keep, names: LG.names, replace: LG.replace, useChart: LG.useChart !== false };
+        if (!D.days.some(function (d) { return !d.twin && (!d.planned || LG.replace[d.key]); })) { toast('Every day is already planned. Tick "replace" to import it again.'); return; }
+        closeDlg(); LG = null;
+        var out;
+        change(function () { out = RS.legacy.apply(S, D, decide); if (out.days.length) ui.iso = out.days[out.days.length - 1]; ui.tab = 'board'; });
+        toast('Imported ' + out.days.length + ' day' + (out.days.length > 1 ? 's' : '') + ', ' + out.places + ' places' +
+          (out.newDuties.length ? ', ' + out.newDuties.length + ' new duties' : '') + (out.updated.length ? ', ' + out.updated.length + ' template hours updated' : '') + '.', 6000);
       });
+    $('#dlg').classList.add('wide');
+    if ($('#dlg .db')) $('#dlg .db').scrollTop = scroll;
+  }
+  function lgChanged(t) {
+    if (!LG || !t.closest || !t.closest('#lgForm')) return false;
+    if (t.hasAttribute('data-lgday') || t.hasAttribute('data-lgrow') || t.hasAttribute('data-lgrep')) { lgCollect(); reviewLegacy(); return true; }
+    return false;
   }
 
   /* ---------------- master list import ---------------- */
@@ -1243,7 +1335,8 @@
     if (t.id === 'pickMulti') { ui.multi = t.checked; if (!t.checked && ui.picks.length < 2) clearPicks(); renderCrewList(); return; }
     if (t.id === 'pickDuty') { if (t.value) assignPicked(t.value); return; }
     if (t.id === 'showGone') { ui.showGone = t.checked; renderRoster(); return; }
-    if (t.id === 'fileSched' && t.files[0]) return importSchedule(t.files[0]);
+    if (lgChanged(t)) return;
+    if (t.id === 'fileSched' && t.files.length) return importSchedule(t.files);
     if (t.id === 'fileMaster' && t.files[0]) return importMaster(t.files[0]);
     if (t.id === 'fileBackup' && t.files[0]) return restore(t.files[0]);
     if (t.hasAttribute('data-din')) { var c = t.getAttribute('data-din'); change(function () { S.crew[c].dinner = t.checked; }); return; }

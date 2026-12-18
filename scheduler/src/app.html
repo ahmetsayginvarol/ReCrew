@@ -37,7 +37,7 @@
     <div class="menu" id="menu">
       <button data-act="pdf">Save the schedule as PDF</button>
       <hr>
-      <button data-act="importsched">Import a schedule (Excel)…</button>
+      <button data-act="importsched">Import schedules (Excel, one or many)…</button>
       <button data-act="importmaster">Import the crew master list…</button>
       <hr>
       <button data-act="backup">Save a backup (JSON)</button>
@@ -83,7 +83,7 @@
 </main>
 
 <div id="toast" role="status"></div>
-<input type="file" id="fileSched" accept=".xlsx,.xls,.xlsm" hidden>
+<input type="file" id="fileSched" accept=".xlsx,.xls,.xlsm" multiple hidden>
 <input type="file" id="fileMaster" accept=".xlsx,.xls,.xlsm,.csv" hidden>
 <input type="file" id="fileBackup" accept=".json" hidden>
 
@@ -102,6 +102,7 @@
 <script>/*__PDF__*/</script>
 <script>/*__STORE__*/</script>
 <script>/*__DBFILE__*/</script>
+<script>/*__LEGACY__*/</script>
 <script>/*__APP__*/</script>
 </body>
 </html>
