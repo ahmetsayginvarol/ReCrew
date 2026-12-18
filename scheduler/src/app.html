@@ -31,6 +31,7 @@
   <button class="btn" data-act="undo" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↶<span class="lbl"> Undo</span></button>
   <button class="btn" data-act="print" title="Open the schedule as a PDF to print (A4 landscape)">🖶<span class="lbl"> Print</span></button>
   <button class="btn primary" data-act="excel" title="Excel file in the on-board layout, for Crew Assigner">⤓<span class="lbl"> Excel</span></button>
+  <button class="btn dbchip" data-act="db" id="dbChip" title="Where the data is kept">recrew_db</button>
   <div class="menu-wrap">
     <button class="btn" data-act="menu" aria-haspopup="true" title="More">☰</button>
     <div class="menu" id="menu">
@@ -42,7 +43,8 @@
       <button data-act="backup">Save a backup (JSON)</button>
       <button data-act="restore">Open a backup…</button>
       <hr>
-      <small>Everything is kept in this browser on this computer. Save a backup now and then.</small>
+      <button data-act="db">recrew_db: the data file…</button>
+      <small>Data is kept in recrew_db, next to the app (and a copy in this browser). The first save of each day keeps the day before in recrew_db_history.</small>
     </div>
   </div>
 </header>
@@ -97,6 +99,7 @@
 <script>/*__LAYOUT__*/</script>
 <script>/*__PDF__*/</script>
 <script>/*__STORE__*/</script>
+<script>/*__DBFILE__*/</script>
 <script>/*__APP__*/</script>
 </body>
 </html>

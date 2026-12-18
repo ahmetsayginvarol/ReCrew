@@ -20,10 +20,17 @@ test.before(async () => {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
   page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  /* the app looks for recrew_db.js beside it; there is none next to dist/ here (recrew_db.test.js covers it) */
+  page.on('console', m => { if (m.type() === 'error' && !/ERR_FILE_NOT_FOUND/.test(m.text())) errors.push(m.text()); });
   await page.goto(FILE);
   await page.waitForFunction(() => window.__rs && window.__rs());
+  await notNow();
 });
+async function notNow() {
+  await page.waitForSelector('#dlg[open] .dh:text("recrew_db not found")');
+  await page.locator('#dlg .df button', { hasText: 'Not now' }).click();
+  await page.waitForSelector('#dlg:not([open])', { state: 'hidden' });
+}
 test.after(async () => { await browser.close(); });
 
 const state = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__rs())));
@@ -219,6 +226,7 @@ test('a new day from the template and yesterday\'s team; data survives a reload'
   await page.waitForTimeout(400);
   await page.reload();
   await page.waitForFunction(() => window.__rs && window.__rs() && window.__rs().days['2026-12-07']);
+  await notNow();
   S = await state();
   assert.strictEqual(S.days['2026-12-07'].assigns.length, d7.assigns.length);
 });

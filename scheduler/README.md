@@ -4,7 +4,21 @@ ReCrew Scheduler builds the daily breakfast and lunch crew schedule: the main di
 
 Dinner is not planned here; it has its own schedule. Its fixed hours (16:40–23:00 by default) still count in the rest checks.
 
-It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge with no install and no internet. `dist/Open ReCrew Scheduler.bat` opens it in its own app window. Data stays in the browser (IndexedDB). Save a JSON backup from the ☰ menu now and then.
+It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge with no install and no internet. `dist/Open ReCrew Scheduler.bat` opens it in its own app window. Data is kept in **recrew_db**, a file next to the app (see below), and a copy in the browser (IndexedDB).
+
+## recrew_db: the data file
+
+- **Where:** `recrew_db.js` in the same folder as `ReCrewScheduler.html`. Its content is JSON after `window.RECREW_DB =`.
+  - Why `.js` and not `.json`: a page opened from disk may read a file beside it only as a script. A `.json` file there cannot be read without the user picking it. The `.js` file is read at start with no question asked.
+- **At start:** the app reads `recrew_db.js` beside it and compares it with the browser's copy; the newer one is used.
+  - If there is none, it asks: **Create new recrew_db** (pick the app's folder; what the browser has goes into it) or **Locate recrew_db…** (pick the folder that holds one), or **Not now** (browser only).
+- **Saving:** every change is saved to the file as well, about a quarter of a second after the change.
+  - Writing needs the folder, given once per computer with the folder picker. Edge remembers it. On later starts Edge may want one click to allow saving: the button at the top then reads **Allow saving**.
+  - The button at the top shows the state: ● recrew_db (saving), Allow saving, not saving (read from the folder, but not given on this computer yet), No recrew_db, changed (see below).
+- **History:** the first save of each day first keeps the file as it was in `recrew_db_history/recrew_db_<date>.json`. The last 30 days are kept. ☰ → Open a backup opens one.
+- **Two places at once:** if someone saved recrew_db after this window read it (another computer on a shared folder, another window), saving stops and the app asks: open theirs, or keep mine.
+- **Moving to another computer:** copy the folder (app, `recrew_db.js`, history). The app there reads the data at once; give it the folder once to save.
+- `recrew_db*` files are git-ignored: they hold real names.
 
 ## Phase 1: what is in it
 
@@ -68,7 +82,7 @@ The 10 h and 77 h minimums are checked on every rolling window. The two-period r
 ```
 npm install
 npm run build:scheduler       # writes dist/ReCrewScheduler.html
-npm run test:scheduler        # rules engine, master list, model, Excel round trip, browser end to end
+npm run test:scheduler        # rules engine, master list, model, Excel round trip, recrew_db, browser end to end
 ```
 
 - **Unit tests** (`scheduler/test/*.test.js`, Node's own test runner):
@@ -95,6 +109,7 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
 | `src/layout.js` | The groups of each sheet, and the on-board Excel layout (xlsx-js-style). |
 | `src/pdf.js` | The printed schedule as a PDF: layout engine and drawing (jsPDF, Inter). |
 | `fonts/` | Inter Regular, SemiBold and Bold, cut down to Latin letters, with their licence. |
-| `src/store.js` | IndexedDB storage and JSON backups. |
+| `src/store.js` | The browser's copy (IndexedDB) and JSON backups. |
+| `src/dbfile.js` | recrew_db: the file next to the app, its history and the check for saves made elsewhere. |
 | `src/app.*` | The screens. |
 | `build.js` | Inlines everything (and Crew Assigner's reader) into one file. |

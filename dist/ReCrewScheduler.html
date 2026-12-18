@@ -224,6 +224,13 @@ table.stc tr.free td.lb{color:var(--muted);font-weight:400;font-size:11.5px}
 .ctx .muted{margin-left:auto;padding-left:8px;white-space:nowrap}
 .ctx .cx-loc{font-size:11px;color:var(--accent);font-weight:600;padding:6px 10px 2px}
 .ctx hr{border:0;border-top:1px solid var(--line);margin:5px 2px}
+/* recrew_db status at the top */
+.mono{font-family:Consolas,"Cascadia Mono",monospace}
+.dbchip{font-size:12.5px}
+.dbchip.linked{color:#9be7b0}
+.dbchip.allow,.dbchip.found,.dbchip.none{background:#b7791f;border-color:#b7791f;color:#fff}
+.dbchip.conflict{background:#b42318;border-color:#b42318;color:#fff}
+.dbchip.nosupport{opacity:.75}
 </style>
 </head>
 <body>
@@ -249,6 +256,7 @@ table.stc tr.free td.lb{color:var(--muted);font-weight:400;font-size:11.5px}
   <button class="btn" data-act="undo" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↶<span class="lbl"> Undo</span></button>
   <button class="btn" data-act="print" title="Open the schedule as a PDF to print (A4 landscape)">🖶<span class="lbl"> Print</span></button>
   <button class="btn primary" data-act="excel" title="Excel file in the on-board layout, for Crew Assigner">⤓<span class="lbl"> Excel</span></button>
+  <button class="btn dbchip" data-act="db" id="dbChip" title="Where the data is kept">recrew_db</button>
   <div class="menu-wrap">
     <button class="btn" data-act="menu" aria-haspopup="true" title="More">☰</button>
     <div class="menu" id="menu">
@@ -260,7 +268,8 @@ table.stc tr.free td.lb{color:var(--muted);font-weight:400;font-size:11.5px}
       <button data-act="backup">Save a backup (JSON)</button>
       <button data-act="restore">Open a backup…</button>
       <hr>
-      <small>Everything is kept in this browser on this computer. Save a backup now and then.</small>
+      <button data-act="db">recrew_db: the data file…</button>
+      <small>Data is kept in recrew_db, next to the app (and a copy in this browser). The first save of each day keeps the day before in recrew_db_history.</small>
     </div>
   </div>
 </header>
@@ -3021,7 +3030,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 })(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* Where the Scheduler keeps its data: IndexedDB in this browser (works from a file on disk, no install).
- * localStorage is the fallback when IndexedDB is blocked. A JSON backup can be saved and opened by hand. */
+ * localStorage is the fallback when IndexedDB is blocked. A JSON backup can be saved and opened by hand.
+ * This is the browser's own copy; recrew_db (dbfile.js) is the file next to the app. */
 (function (root) {
   'use strict';
   var DB = 'recrewScheduler', KEY = 'state', LS = 'recrewScheduler.state';
@@ -3057,19 +3067,119 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     });
   }
 
-  function wrap(state) { return { app: 'ReCrewScheduler', format: 1, savedAt: Date.now(), data: state }; }
+  function wrap(state) { return { app: 'ReCrewScheduler', format: 1, savedAt: state.savedAt || Date.now(), data: state }; }
   function unwrap(o) { return o && o.app === 'ReCrewScheduler' && o.data ? o.data : null; }
 
-  var api = { load: load, save: save, wrap: wrap, unwrap: unwrap };
+  /* the folder of recrew_db, as the folder picker gave it (Edge keeps such handles in IndexedDB) */
+  function getDir() { return tx('readonly', function (s) { return s.get('dir'); }).catch(function () { return null; }); }
+  function putDir(dir) { return tx('readwrite', function (s) { return s.put(dir, 'dir'); }); }
+
+  var api = { load: load, save: save, wrap: wrap, unwrap: unwrap, getDir: getDir, putDir: putDir };
   root.RS = root.RS || {}; root.RS.store = api;
 })(window);
+</script>
+<script>/* recrew_db: the Scheduler's data in a file next to the app.
+ *
+ * Browsers let a page opened from disk READ a file beside it only as a script, so the file is recrew_db.js:
+ * one line of JSON after "window.RECREW_DB =". The page loads it at start with no question asked.
+ * WRITING needs the folder, given once with the folder picker (Edge then remembers it and asks, at most once
+ * a session, to allow saving). Every save goes to the file; the first save of a day first keeps the file as it
+ * was in recrew_db_history/recrew_db_<date>.json (the last 30 days), which "Open a backup…" can open.
+ * Someone else saving the file meanwhile (another computer, another tab) is noticed before overwriting it.
+ */
+(function (root) {
+  'use strict';
+  var NAME = 'recrew_db.js', ALT = 'recrew_db.json', HIST = 'recrew_db_history', KEEP = 30, APP = 'ReCrewScheduler';
+
+  function wrap(state) { return { app: APP, format: 1, savedAt: state.savedAt || Date.now(), data: state }; }
+  function text(state) {
+    return '/* ReCrew Scheduler data (recrew_db). Keep it next to ReCrewScheduler.html; the app reads and saves it.\n' +
+      '   Everything after "window.RECREW_DB =" is JSON. */\nwindow.RECREW_DB = ' + JSON.stringify(wrap(state)) + ';\n';
+  }
+  /* the wrapped data from recrew_db.js, or from plain JSON (a backup, or recrew_db.json); null if neither */
+  function parse(t) {
+    t = String(t || '');
+    var i = t.indexOf('window.RECREW_DB'), from = i >= 0 ? t.indexOf('{', i) : t.indexOf('{'), to = t.lastIndexOf('}');
+    if (from < 0 || to < from) return null;
+    try { var o = JSON.parse(t.slice(from, to + 1)); return o && o.app === APP && o.data ? o : null; } catch (e) { return null; }
+  }
+  function day(ms) { var d = new Date(ms); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+
+  /* ---- the folder (a FileSystemDirectoryHandle) ---- */
+  function supported() { return typeof root.showDirectoryPicker === 'function'; }
+  function pick() { return root.showDirectoryPicker({ id: 'recrew-db', mode: 'readwrite' }); }
+  function permission(dir, ask) {
+    if (!dir || !dir.queryPermission) return Promise.resolve('denied');
+    return dir.queryPermission({ mode: 'readwrite' }).then(function (p) { return p === 'granted' || !ask ? p : dir.requestPermission({ mode: 'readwrite' }); });
+  }
+  function fileText(dir, name) {
+    return dir.getFileHandle(name).then(function (h) { return h.getFile(); }).then(function (f) { return f.text(); }, function () { return null; });
+  }
+  /* what the folder holds: {db, name} or null */
+  function read(dir) {
+    return fileText(dir, NAME).then(function (t) {
+      if (t !== null) return { db: parse(t), name: NAME };
+      return fileText(dir, ALT).then(function (t2) { return t2 === null ? null : { db: parse(t2), name: ALT }; });
+    });
+  }
+  function put(dir, name, body) {
+    return dir.getFileHandle(name, { create: true }).then(function (h) { return h.createWritable(); })
+      .then(function (w) { return w.write(body).then(function () { return w.close(); }); });
+  }
+  /* keep the file as it was, once a day, and the last KEEP days of it */
+  function keep(dir, db, today) {
+    if (!db) return Promise.resolve(false);
+    var name = 'recrew_db_' + today + '.json';
+    return dir.getDirectoryHandle(HIST, { create: true }).then(function (h) {
+      return h.getFileHandle(name).then(function () { return false; }, function () {
+        return put(h, name, JSON.stringify(db)).then(function () { return prune(h); }).then(function () { return true; });
+      });
+    });
+  }
+  function prune(h) {
+    if (!h.keys) return Promise.resolve();
+    var names = [], it = h.keys();
+    function next() {
+      return it.next().then(function (r) {
+        if (r.done) {
+          names = names.filter(function (n) { return /^recrew_db_\d{4}-\d\d-\d\d\.json$/.test(n); }).sort();
+          return Promise.all(names.slice(0, Math.max(0, names.length - KEEP)).map(function (n) { return h.removeEntry(n); }));
+        }
+        names.push(r.value); return next();
+      });
+    }
+    return next();
+  }
+
+  /* One linked folder. known = savedAt of the file as this page last read or wrote it; a file saved later than
+     that was saved by someone else, and save() stops with {conflict: db} instead of overwriting it. */
+  function Link(dir) { this.dir = dir; this.known = 0; this.kept = ''; this.chain = Promise.resolve(); this.lastWrite = 0; }
+  Link.prototype.save = function (state, force) {
+    var self = this;
+    this.chain = this.chain.catch(function () { }).then(function () {
+      return read(self.dir).then(function (cur) {
+        var db = cur && cur.db;
+        if (db && !force && db.savedAt > self.known && db.savedAt !== state.savedAt) { var e = new Error('changed elsewhere'); e.conflict = db; throw e; }
+        var today = day(Date.now());
+        return (self.kept === today ? Promise.resolve() : keep(self.dir, db, today).then(function () { if (db) self.kept = today; }))
+          .then(function () { return put(self.dir, NAME, text(state)); })
+          .then(function () { self.known = state.savedAt; self.lastWrite = Date.now(); });
+      });
+    });
+    return this.chain;
+  };
+
+  var api = { NAME: NAME, HIST: HIST, KEEP: KEEP, wrap: wrap, text: text, parse: parse, day: day, supported: supported, pick: pick, permission: permission, read: read, Link: Link };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else { root.RS = root.RS || {}; root.RS.dbfile = api; }
+})(typeof window !== 'undefined' ? window : this);
 </script>
 <script>/* ReCrew Scheduler: the screens. Data rules live in model.js, rest rules in rest.js; this file draws
  * the state and turns clicks and drags into changes. Every change goes through change(), which keeps an
  * undo step, saves, and redraws, so the checks are always current. */
 (function () {
   'use strict';
-  var T = RS.time, N = RS.names, MS = RS.master, M = RS.model, L = RS.layout, STORE = RS.store;
+  var T = RS.time, N = RS.names, MS = RS.master, M = RS.model, L = RS.layout, STORE = RS.store, DBF = RS.dbfile;
   var S = null, ui = { tab: 'board', iso: T.today(), sel: null, search: '', onlyFree: true, view: 'timeline' }, undoStack = [], saveTimer = null;
   var COLORS = ['#0c7a8c', '#7c3aed', '#c2410c', '#15803d', '#be185d', '#1d4ed8', '#a16207', '#0f766e', '#9333ea', '#b91c1c', '#4d7c0f', '#475569'];
 
@@ -3094,7 +3204,121 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () { STORE.save(S).catch(function (e) { toast(e.message, 6000); }); }, 250);
+    saveTimer = setTimeout(function () {
+      saveTimer = null;
+      S.savedAt = Date.now();
+      STORE.save(S).catch(function (e) { toast(e.message, 6000); });
+      if (db.status === 'linked') writeDb();
+    }, 250);
+  }
+
+  /* ---------------- recrew_db: the data file next to the app (dbfile.js) ----------------
+     status: linked (saving to it) · allow (folder known, Edge wants a click to allow saving) · found (read beside
+     the app, folder not given on this computer yet) · none (no file) · conflict (saved elsewhere meanwhile)
+     · nosupport (this browser cannot save files) */
+  var db = { status: 'none', link: null, dir: null, other: null };
+  function appFolder() {
+    var p = decodeURIComponent(location.pathname).replace(/\/[^\/]*$/, '');
+    return /^\/[A-Za-z]:/.test(p) ? p.slice(1).replace(/\//g, '\\') : p;
+  }
+  function appFile() { return decodeURIComponent(location.pathname).split('/').pop(); }
+  function hasData(X) { return !!X && (Object.keys(X.crew || {}).length > 0 || Object.keys(X.days || {}).length > 0); }
+  function stamp(ms) { return ms ? T.dateText(DBF.day(ms)) + ' ' + new Date(ms).toTimeString().slice(0, 5) : 'never'; }
+  function renderDb() {
+    var c = $('#dbChip'); if (!c) return;
+    var txt = { linked: '● recrew_db', allow: '⚠ Allow saving', found: '⚠ recrew_db · not saving', none: '⚠ No recrew_db', conflict: '⚠ recrew_db changed', nosupport: 'recrew_db · read only' }[db.status];
+    var tip = { linked: 'Saved to recrew_db' + (db.dir ? ' in ' + db.dir.name : '') + (db.link && db.link.lastWrite ? ' at ' + new Date(db.link.lastWrite).toTimeString().slice(0, 8) : ''),
+      allow: 'Edge asks once a session before the app may save to recrew_db. Click to allow.', found: 'recrew_db was read from the app\'s folder; give the folder once to save to it.',
+      none: 'No recrew_db yet: data is only in this browser. Click to create or locate it.', conflict: 'recrew_db was saved somewhere else. Click to choose.', nosupport: 'This browser can read recrew_db but cannot save it. Use backups.' }[db.status];
+    c.textContent = txt; c.title = tip; c.className = 'btn dbchip ' + db.status;
+  }
+  function writeDb(force) {
+    if (!db.link) return;
+    db.link.save(S, force).then(renderDb, function (e) {
+      if (e.conflict) { db.status = 'conflict'; db.other = e.conflict; renderDb(); askConflict(); return; }
+      db.status = /NotAllowed|Security/.test(e.name || '') ? 'allow' : db.status; renderDb();
+      toast('Could not save to recrew_db: ' + (e.message || e) + '. The browser copy is saved.', 8000);
+    });
+  }
+  /* use a folder: its recrew_db and ours are compared; the newer is kept, and a question is asked only when this
+     browser has changes the file does not have */
+  function connect(dir, how) {
+    return DBF.read(dir).then(function (cur) {
+      if (cur && !cur.db) { db.status = 'none'; renderDb(); toast(cur.name + ' in ' + dir.name + ' cannot be read, so it is left as it is. Move it away, or pick another folder.', 9000); return; }
+      db.dir = dir; db.link = new DBF.Link(dir);
+      STORE.putDir(dir).catch(function () { });
+      var theirs = cur && cur.db;
+      db.link.known = theirs ? theirs.savedAt : 0;
+      db.status = 'linked';
+      if (theirs && theirs.savedAt !== S.savedAt) {
+        if (!hasData(S) || theirs.savedAt > (S.savedAt || 0)) { loadDb(theirs, how === 'locate' || !hasData(S) ? 'Opened recrew_db from ' + dir.name + '.' : 'recrew_db in ' + dir.name + ' is newer (saved ' + stamp(theirs.savedAt) + '): opened it.'); return; }
+        renderDb();
+        dialog('Which data to keep?', '<p style="margin-top:0">This browser has changes saved <b>' + esc(stamp(S.savedAt)) + '</b> that are not in recrew_db in <b>' + esc(dir.name) + '</b> (saved ' + esc(stamp(theirs.savedAt)) + ').</p>' +
+          '<p class="muted">Whichever you drop is still kept in recrew_db_history for today.</p>',
+          [{ id: 'file', label: 'Use recrew_db' }, { id: 'mine', label: 'Keep this browser\'s (save it to recrew_db)', cls: 'primary' }],
+          function (act) { closeDlg(); if (act === 'file') loadDb(theirs, 'Opened recrew_db.'); else writeDb(true); });
+        return;
+      }
+      renderDb();
+      if (!theirs) { S.savedAt = S.savedAt || Date.now(); writeDb(); toast('recrew_db created in ' + dir.name + '. Every change is saved to it.', 5000); }
+      else if (how) toast('Saving to recrew_db in ' + dir.name + '.');
+    }, function (e) { toast('That folder cannot be read: ' + (e.message || e), 8000); });
+  }
+  function loadDb(wrapped, msg) {
+    S = M.upgrade(wrapped.data); S.savedAt = wrapped.savedAt;
+    if (db.link) db.link.known = wrapped.savedAt;
+    undoStack = []; $('#btnUndo').disabled = true;
+    STORE.save(S).catch(function () { });
+    db.status = db.link ? 'linked' : db.status;
+    render(); renderDb();
+    if (msg) toast(msg, 5000);
+  }
+  function pickFolder(how) {
+    if (!DBF.supported()) { toast('This browser cannot pick a folder. Use Edge or Chrome, or keep backups.', 7000); return; }
+    DBF.pick().then(function (dir) {
+      closeDlg();
+      /* recrew_db is found by itself only next to the app */
+      return dir.getFileHandle(appFile()).then(function () { return true; }, function () { return false; }).then(function (beside) {
+        if (!beside) toast('Note: ' + dir.name + ' is not the folder of this app, so recrew_db there is only found on this computer (the folder is remembered).', 9000);
+        return connect(dir, how);
+      });
+    }, function (e) { if (e && e.name !== 'AbortError') toast('Could not use that folder: ' + (e.message || e), 7000); });
+  }
+  function askSetup() {
+    var info = hasData(S) ? ' It starts with what this browser has now: ' + Object.keys(S.crew).length + ' crew, ' + Object.keys(S.days).length + ' planned day' + (Object.keys(S.days).length === 1 ? '' : 's') + '.' : '';
+    dialog('recrew_db not found', '<p style="margin-top:0">The Scheduler keeps its data in <b>recrew_db</b>, a file in the same folder as the app. There is none next to this copy:</p>' +
+      '<p class="mono" style="word-break:break-all;font-size:12.5px;background:var(--soft);padding:6px 8px;border-radius:6px">' + esc(appFolder()) + '</p>' +
+      '<ul style="padding-left:18px"><li><b>Create new</b>: pick that folder, and recrew_db is made there.' + esc(info) + '</li>' +
+      '<li><b>Locate</b>: pick the folder that holds recrew_db (for example a copy from another computer).</li></ul>' +
+      '<p class="muted" style="font-size:12.5px">Edge asks once to let the app save in the folder. Until then, data stays in this browser only.</p>',
+      [{ id: 'later', label: 'Not now' }, { id: 'locate', label: 'Locate recrew_db…' }, { id: 'create', label: 'Create new recrew_db', cls: 'primary' }],
+      function (act) { if (act === 'later' || act === 'cancel' || act === 'ok') { if (act !== 'ok') closeDlg(); return; } pickFolder(act); });
+  }
+  function askConflict() {
+    var o = db.other; if (!o) return;
+    dialog('recrew_db was changed elsewhere', '<p style="margin-top:0">recrew_db was saved at <b>' + esc(stamp(o.savedAt)) + '</b> by another window or computer, after this window last read it. Saving here is paused.</p>' +
+      '<p class="muted">Whichever you drop is still kept in recrew_db_history for today.</p>',
+      [{ id: 'theirs', label: 'Open their recrew_db (drop my changes)' }, { id: 'mine', label: 'Keep mine (overwrite)', cls: 'danger' }],
+      function (act) {
+        if (act !== 'theirs' && act !== 'mine') return;
+        closeDlg(); db.status = 'linked';
+        if (act === 'theirs') { loadDb(o, 'Opened their recrew_db.'); } else { db.link.known = o.savedAt; writeDb(true); toast('Your data is saved to recrew_db.'); }
+        db.other = null; renderDb();
+      });
+  }
+  function dbClick() {
+    if (db.status === 'none') return askSetup();
+    if (db.status === 'conflict') return askConflict();
+    if (db.status === 'allow') { DBF.permission(db.dir, true).then(function (p) { if (p === 'granted') connect(db.dir, 'allow'); else toast('Saving to recrew_db was not allowed. Data is kept in this browser.', 6000); }); return; }
+    if (db.status === 'found') {
+      return dialog('Save to recrew_db', '<p style="margin-top:0">recrew_db was read from the app\'s folder, but this computer has not been given the folder yet, so changes are only kept in this browser.</p><p>Pick this folder once:</p><p class="mono" style="word-break:break-all;font-size:12.5px;background:var(--soft);padding:6px 8px;border-radius:6px">' + esc(appFolder()) + '</p>',
+        [{ id: 'cancel', label: 'Not now' }, { id: 'pick', label: 'Pick the folder…', cls: 'primary' }], function (act) { if (act === 'pick') pickFolder('create'); else closeDlg(); });
+    }
+    if (db.status === 'nosupport') return dialog('recrew_db', '<p style="margin-top:0">This browser reads recrew_db but cannot save it. Open the app in Microsoft Edge or Google Chrome, or use ☰ → Save a backup.</p>', [{ id: 'cancel', label: 'Close' }], function () { closeDlg(); });
+    dialog('recrew_db', '<p style="margin-top:0">Every change is saved to <b>recrew_db.js</b> in <b>' + esc(db.dir ? db.dir.name : '') + '</b>' + (db.link && db.link.lastWrite ? ', last at ' + esc(new Date(db.link.lastWrite).toTimeString().slice(0, 8)) : '') + '.</p>' +
+      '<p>The first save of each day keeps the file as it was in <b>' + esc(DBF.HIST) + '</b> (the last ' + DBF.KEEP + ' days). Open one with ☰ → Open a backup.</p>' +
+      '<p class="muted" style="font-size:12.5px">Copy the whole folder (the app, recrew_db.js and the history) to move to another computer.</p>',
+      [{ id: 'other', label: 'Use another folder…' }, { id: 'cancel', label: 'Close', cls: 'primary' }], function (act) { if (act === 'other') pickFolder('locate'); else closeDlg(); });
   }
   function day() { return S.days[ui.iso]; }
   function dutyIdx(id) { var l = M.dutyList(S); for (var i = 0; i < l.length; i++) if (l[i].id === id) return i; return 0; }
@@ -3889,6 +4113,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (act === 'prevday' || act === 'nextday') { ui.iso = T.addDays(ui.iso, act === 'prevday' ? -1 : 1); render(); return; }
     if (act === 'dayinfo') { if (day()) openDayInfo(); else { ui.tab = 'board'; render(); } return; }
     if (act === 'undo') return undo();
+    if (act === 'db') return dbClick();
     if (act === 'print') return doPrint();
     if (act === 'pdf') return doPdf();
     if (act === 'excel') return doExcel();
@@ -4019,9 +4244,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     fr.readAsText(file);
   }
 
+  /* recrew_db.js beside the app is read as a script: the one way a page opened from disk may read a file there */
+  function loadBeside() {
+    return new Promise(function (res) {
+      var el = document.createElement('script');
+      el.src = DBF.NAME + '?t=' + Date.now();
+      el.onload = function () { res(window.RECREW_DB && window.RECREW_DB.app ? window.RECREW_DB : null); };
+      el.onerror = function () { res(null); };
+      document.head.appendChild(el);
+    });
+  }
   function start() {
-    STORE.load().then(function (st) {
-      S = st ? M.upgrade(st) : M.empty();
+    Promise.all([loadBeside(), STORE.load(), STORE.getDir()]).then(function (got) {
+      var file = got[0], st = got[1], dir = got[2];
+      if (dir && !dir.getFileHandle) dir = null;
+      /* the newer of the file and this browser's copy */
+      if (file && (!st || !st.savedAt || file.savedAt >= st.savedAt || !hasData(st))) { S = M.upgrade(file.data); S.savedAt = file.savedAt; }
+      else S = st ? M.upgrade(st) : M.empty();
       var planned = Object.keys(S.days).sort();
       if (!S.days[ui.iso] && planned.length) { var after = planned.filter(function (k) { return k >= ui.iso; }); ui.iso = after[0] || planned[planned.length - 1]; }
       document.addEventListener('click', function (e) { var c = e.target.closest('[data-cx]'); if (c) return onCtxClick(c); if (!e.target.closest('#ctx')) closeCtx(); onClick(e); });
@@ -4045,6 +4284,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         if (e.key === 'Escape') closeCtx();
       });
       render();
+      /* where the data is saved from now on */
+      if (dir && DBF.supported()) {
+        db.dir = dir;
+        DBF.permission(dir, false).then(function (p) {
+          if (p === 'granted') return connect(dir);
+          db.status = 'allow'; renderDb();
+          toast('Click “Allow saving” at the top once, so changes go to recrew_db.', 6000);
+        });
+      } else if (file) { db.status = DBF.supported() ? 'found' : 'nosupport'; renderDb(); }
+      else { db.status = DBF.supported() ? 'none' : 'nosupport'; renderDb(); if (DBF.supported()) askSetup(); }
     });
   }
   window.__rs = function () { return S; };   /* for the end-to-end tests */

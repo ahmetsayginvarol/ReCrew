@@ -1,5 +1,6 @@
 /* Where the Scheduler keeps its data: IndexedDB in this browser (works from a file on disk, no install).
- * localStorage is the fallback when IndexedDB is blocked. A JSON backup can be saved and opened by hand. */
+ * localStorage is the fallback when IndexedDB is blocked. A JSON backup can be saved and opened by hand.
+ * This is the browser's own copy; recrew_db (dbfile.js) is the file next to the app. */
 (function (root) {
   'use strict';
   var DB = 'recrewScheduler', KEY = 'state', LS = 'recrewScheduler.state';
@@ -35,9 +36,13 @@
     });
   }
 
-  function wrap(state) { return { app: 'ReCrewScheduler', format: 1, savedAt: Date.now(), data: state }; }
+  function wrap(state) { return { app: 'ReCrewScheduler', format: 1, savedAt: state.savedAt || Date.now(), data: state }; }
   function unwrap(o) { return o && o.app === 'ReCrewScheduler' && o.data ? o.data : null; }
 
-  var api = { load: load, save: save, wrap: wrap, unwrap: unwrap };
+  /* the folder of recrew_db, as the folder picker gave it (Edge keeps such handles in IndexedDB) */
+  function getDir() { return tx('readonly', function (s) { return s.get('dir'); }).catch(function () { return null; }); }
+  function putDir(dir) { return tx('readwrite', function (s) { return s.put(dir, 'dir'); }); }
+
+  var api = { load: load, save: save, wrap: wrap, unwrap: unwrap, getDir: getDir, putDir: putDir };
   root.RS = root.RS || {}; root.RS.store = api;
 })(window);

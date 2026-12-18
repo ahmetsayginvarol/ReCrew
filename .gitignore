@@ -5,3 +5,8 @@ test/shots/
 scheduler/test/fixtures/
 scheduler/test/shots/
 *.zip
+
+# the Scheduler data file and its daily copies (real crew names)
+recrew_db.js
+recrew_db.json
+recrew_db_history/
