@@ -85,10 +85,10 @@ test('skills: presets in groups, older saves get them, added once by name, delet
   const S = M.empty();
   assert.ok(S.skills.length >= 40);
   assert.deepStrictEqual([...new Set(S.skills.map(k => k.group))], M.SKILL_GROUPS);
-  assert.ok(S.skills.some(k => k.name === 'Pastry' && k.group === 'Posts & stations'));
+  for (const n of ['Upseller', 'Welcoming', 'Fast', 'Smiley', 'Greeter', 'Knowledgeable']) assert.ok(S.skills.some(k => k.name === n), n);
   const old = JSON.parse(JSON.stringify(S)); delete old.skills;
   assert.strictEqual(M.upgrade(old).skills.length, S.skills.length);
-  const k = M.addSkill(S, '  Sushi   bar ', 'Posts & stations');
+  const k = M.addSkill(S, '  Sushi   bar ', 'Know-how');
   assert.strictEqual(k.name, 'Sushi bar');
   assert.strictEqual(M.addSkill(S, 'sushi BAR').id, k.id, 'the same name is not added twice');
   assert.strictEqual(M.addSkill(S, '   '), null);
@@ -98,4 +98,19 @@ test('skills: presets in groups, older saves get them, added once by name, delet
   assert.strictEqual(M.removeSkill(S, k.id), 1);
   assert.deepStrictEqual(S.crew.a.skills, [S.skills[0].id]);
   assert.ok(!S.skills.some(x => x.id === k.id));
+});
+
+test('skills: a save with the first presets gets the new ones; skills someone has, or added by hand, stay', () => {
+  const O = M.empty(); delete O.skillsV;
+  O.skills = [{ id: 'k1', name: 'Waiter (table service)', group: 'Service' }, { id: 'k11', name: 'Pastry', group: 'Posts & stations' },
+    { id: 'k33', name: 'English', group: 'Languages' }, { id: 'kx', name: 'Sushi bar', group: 'Posts & stations' }];
+  O.crew = { a: { id: 'a', name: 'Tan, Wei', skills: ['k11', 'k33'] } };
+  M.upgrade(O);
+  const names = O.skills.map(k => k.name);
+  assert.ok(names.includes('Upseller') && names.includes('Greeter'));
+  assert.ok(!names.includes('Waiter (table service)'), 'an old preset nobody has is gone');
+  assert.ok(names.includes('Pastry') && names.includes('Sushi bar'));
+  assert.strictEqual(O.skills.find(k => k.name === 'English').id, 'k33', 'same name, same id: people keep it');
+  assert.deepStrictEqual(O.crew.a.skills, ['k11', 'k33']);
+  const n = O.skills.length; M.upgrade(O); assert.strictEqual(O.skills.length, n, 'once');
 });

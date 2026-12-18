@@ -704,7 +704,7 @@
         var ks = (S.skills || []).filter(function (k) { return k.group === g; }); if (!ks.length) return '';
         return '<div class="ch">' + esc(g) + '</div><div class="skillpick">' + ks.map(function (k) { return '<label class="sk"><input type="checkbox" data-skill="' + k.id + '"' + (mineSk.indexOf(k.id) >= 0 ? ' checked' : '') + '><span>' + esc(k.name) + '</span></label>'; }).join('') + '</div>';
       }).join('') +
-      '<div class="ch">Not in the list?</div><div class="addskill"><input type="text" id="skNew" placeholder="A skill, e.g. Sushi bar" maxlength="40"><select id="skGroup">' + groups.map(function (g) { return '<option' + (g === 'Other' ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select><button type="button" class="sbtn" data-dlg="addskill">Add and tick</button></div>' +
+      '<div class="ch">Not in the list?</div><div class="addskill"><input type="text" id="skNew" placeholder="A skill, e.g. Storyteller" maxlength="40"><select id="skGroup">' + groups.map(function (g) { return '<option' + (g === 'Guest service' ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select><button type="button" class="sbtn" data-dlg="addskill">Add and tick</button></div>' +
       '<div class="skillpick" id="skAdded"></div>';
     /* work & hours */
     var top = Object.keys(tot.byDuty).sort(function (a, b) { return tot.byDuty[b] - tot.byDuty[a]; });
@@ -1054,7 +1054,7 @@
           return '<span class="chip"><input type="text" data-skname="' + k.id + '" value="' + esc(k.name) + '" aria-label="Skill name" size="' + Math.max(6, k.name.length) + '">' + (used[k.id] ? '<span class="muted" title="People with this skill">' + used[k.id] + '</span>' : '') + '<button type="button" data-skdel="' + k.id + '" aria-label="Delete ' + esc(k.name) + '">×</button></span>';
         }).join('') + '</div>';
       }).join('') +
-      '<div class="toolbar" style="margin-top:10px"><input type="text" id="tplSkill" placeholder="New skill" maxlength="40" style="height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px"><select id="tplSkillGroup" style="height:32px">' + groups.map(function (g) { return '<option' + (g === 'Other' ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select><button class="sbtn" data-act="addskill">Add a skill</button><button class="sbtn" data-act="resetskills" title="Put back any preset skill that was deleted">Restore the presets</button></div></div>';
+      '<div class="toolbar" style="margin-top:10px"><input type="text" id="tplSkill" placeholder="New skill" maxlength="40" style="height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px"><select id="tplSkillGroup" style="height:32px">' + groups.map(function (g) { return '<option' + (g === 'Guest service' ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select><button class="sbtn" data-act="addskill">Add a skill</button><button class="sbtn" data-act="resetskills" title="Put back any preset skill that was deleted">Restore the presets</button></div></div>';
   }
   var TINTS = [['', 'None'], ['DEEBF7', 'Blue'], ['FFFFCC', 'Yellow'], ['E2EFDA', 'Green'], ['FCE4D6', 'Orange']];
   function stationsCard() {

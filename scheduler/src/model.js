@@ -59,17 +59,33 @@
   /* skills to tick on the crew card; Templates → Skills edits the list */
   function defaultSkills() {
     var g = {
-      'Service': ['Waiter (table service)', 'Assistant waiter', 'Head waiter / section lead', 'Host / hostess', 'Wine service / sommelier', 'Bar service', 'Buffet service', 'Room service', 'Banquets & special events', 'Fine dining / specialty restaurant'],
-      'Posts & stations': ['Pastry', 'Toast', 'Eggs / omelette station', 'Coffee & tea', 'Juice bar', 'Carving station', 'Set-up / stand-by', 'Pantry', 'Bell box pantry', 'Galley runner', 'Water station (shoreside)'],
-      'Safety & hygiene': ['Food safety / hygiene certificate', 'Allergen handling', 'Quarantine / outbreak team', 'First aid', 'Crowd management', 'Fire team / emergency duty'],
-      'Languages': ['English', 'Spanish', 'Italian', 'German', 'French', 'Portuguese', 'Chinese (Mandarin)', 'Japanese', 'Hindi', 'Tagalog'],
-      'Other': ['Trainer / mentor', 'Opening team', 'Closing team', 'Can lead a group', 'Cash / POS handling']
+      'Guest service': ['Welcoming', 'Greeter', 'Smiley', 'Warm & friendly', 'Attentive', 'Remembers guests', 'Personal touch', 'Great with families & kids', 'Handles complaints well', 'Polished / formal service'],
+      'Sales': ['Upseller', 'Wine upseller', 'Beverage upseller', 'Promotes specialty dining', 'Recommends with confidence'],
+      'Pace & teamwork': ['Fast', 'Efficient', 'Calm under pressure', 'Multitasker', 'Organized', 'Team player', 'Reliable', 'Flexible', 'Eye for detail'],
+      'Know-how': ['Knowledgeable', 'Menu expert', 'Wine knowledge', 'Allergen aware', 'Knows the ship & ports'],
+      'Leadership': ['Natural leader', 'Trainer / mentor', 'Problem solver', 'Good communicator'],
+      'Languages': ['English', 'Spanish', 'Italian', 'German', 'French', 'Portuguese', 'Chinese (Mandarin)', 'Japanese', 'Hindi', 'Tagalog']
     };
     var out = [], n = 0;
-    Object.keys(g).forEach(function (grp) { g[grp].forEach(function (name) { n++; out.push({ id: 'k' + n, name: name, group: grp }); }); });
+    Object.keys(g).forEach(function (grp) { g[grp].forEach(function (name) { n++; out.push({ id: 'p' + n, name: name, group: grp }); }); });
     return out;
   }
-  var SKILL_GROUPS = ['Service', 'Posts & stations', 'Safety & hygiene', 'Languages', 'Other'];
+  var SKILL_GROUPS = ['Guest service', 'Sales', 'Pace & teamwork', 'Know-how', 'Leadership', 'Languages'];
+  /* the first presets (Dec 2026), replaced by the ones above: dropped from the list unless someone has them */
+  var OLD_PRESETS = ['Waiter (table service)', 'Assistant waiter', 'Head waiter / section lead', 'Host / hostess', 'Wine service / sommelier', 'Bar service', 'Buffet service', 'Room service', 'Banquets & special events', 'Fine dining / specialty restaurant',
+    'Pastry', 'Toast', 'Eggs / omelette station', 'Coffee & tea', 'Juice bar', 'Carving station', 'Set-up / stand-by', 'Pantry', 'Bell box pantry', 'Galley runner', 'Water station (shoreside)',
+    'Food safety / hygiene certificate', 'Allergen handling', 'Quarantine / outbreak team', 'First aid', 'Crowd management', 'Fire team / emergency duty',
+    'Trainer / mentor', 'Opening team', 'Closing team', 'Can lead a group', 'Cash / POS handling'];
+  function upgradeSkills(S) {
+    if (S.skillsV === 2) return;
+    var used = {}; Object.keys(S.crew || {}).forEach(function (c) { (S.crew[c].skills || []).forEach(function (k) { used[k] = 1; }); });
+    var have = S.skills || [], byName = {}; have.forEach(function (k) { byName[k.name.toLowerCase()] = k; });
+    var list = defaultSkills().map(function (k) { var o = byName[k.name.toLowerCase()]; if (o) { o.group = k.group; o.keep = 1; return o; } return k; });
+    /* someone's skills and skills added by hand stay, in their own group */
+    have.forEach(function (k) { if (k.keep) return; if (used[k.id] || OLD_PRESETS.indexOf(k.name) < 0) list.push({ id: k.id, name: k.name, group: SKILL_GROUPS.indexOf(k.group) >= 0 ? k.group : (k.group || 'Other') }); });
+    list.forEach(function (k) { delete k.keep; });
+    S.skills = list; S.skillsV = 2;
+  }
   function skillName(S, id) { var k = (S.skills || []).filter(function (x) { return x.id === id; })[0]; return k ? k.name : ''; }
   /* a new skill (or the one of that name already in the list) */
   function addSkill(S, name, group) {
@@ -100,10 +116,11 @@
     };
   }
   function empty() {
-    return { version: VERSION, crew: {}, duties: defaultDuties(), stations: defaultStations(), skills: defaultSkills(), days: {}, settings: defaultSettings(), master: { learned: {}, filter: { departments: [], positions: [] }, last: null }, log: [] };
+    return { version: VERSION, crew: {}, duties: defaultDuties(), stations: defaultStations(), skills: defaultSkills(), skillsV: 2, days: {}, settings: defaultSettings(), master: { learned: {}, filter: { departments: [], positions: [] }, last: null }, log: [] };
   }
   /* older saves get whatever was added since */
   function upgrade(S) {
+    upgradeSkills(S);
     var e = empty();
     Object.keys(e).forEach(function (k) { if (S[k] === undefined) S[k] = e[k]; });
     Object.keys(e.settings).forEach(function (k) { if (S.settings[k] === undefined) S.settings[k] = e.settings[k]; });
