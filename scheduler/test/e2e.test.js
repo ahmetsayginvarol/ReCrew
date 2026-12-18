@@ -399,6 +399,45 @@ test('crew card: this day, profile edits kept from the master list, work and hou
   await page.fill('#dayPick', '2026-12-07'); await page.dispatchEvent('#dayPick', 'change');
 });
 
+test('skills: tick presets and add one on the crew card; find people by skill; edit the list in Templates', async () => {
+  await page.click('[data-tab="board"]');
+  const lab = page.locator('#gantt .grow[data-row] .glabel').first();
+  const cid = await lab.getAttribute('data-crewday');
+  await lab.click();
+  await page.click('#dlg .cardtabs button:has-text("Skills")');
+  const panel = page.locator('#dlg [data-panel="skills"]');
+  assert.match(await panel.innerText(), /Service[\s\S]*Posts & stations[\s\S]*Safety & hygiene[\s\S]*Languages/i);
+  await panel.locator('label.sk:has-text("Pastry")').click();
+  await panel.locator('label.sk:has-text("Spanish")').click();
+  await page.fill('#skNew', 'Sushi bar'); await page.selectOption('#skGroup', 'Posts & stations');
+  await page.click('#dlg [data-dlg="addskill"]');
+  await page.screenshot({ path: path.join(SHOTS, 'crew-skills.png') });
+  await dlgButton('Save');
+  let S = await state();
+  const names = S.crew[cid].skills.map(k => S.skills.find(x => x.id === k).name);
+  assert.deepStrictEqual(names, ['Pastry', 'Sushi bar', 'Spanish']);
+  assert.strictEqual(S.skills.find(x => x.name === 'Sushi bar').group, 'Posts & stations');
+  /* the crew list finds people by skill */
+  await page.uncheck('#onlyFree');
+  await page.fill('#crewSearch', 'sushi');
+  await page.waitForFunction(() => document.querySelectorAll('#crewList .crew').length === 1);
+  assert.strictEqual(await page.locator('#crewList .crew').getAttribute('data-crew'), cid);
+  assert.match(await page.locator('#crewList .crew').innerText(), /Sushi bar/);
+  await page.fill('#crewSearch', ''); await page.check('#onlyFree');
+  /* Templates: rename keeps it on people; delete takes it off */
+  await page.click('[data-tab="templates"]');
+  const sid = S.skills.find(x => x.name === 'Sushi bar').id;
+  await page.fill('input[data-skname="' + sid + '"]', 'Sushi & sashimi'); await page.press('input[data-skname="' + sid + '"]', 'Tab');
+  S = await state();
+  assert.strictEqual(S.skills.find(x => x.id === sid).name, 'Sushi & sashimi');
+  assert.ok(S.crew[cid].skills.includes(sid));
+  page.once('dialog', d => d.accept());
+  await page.click('[data-skdel="' + sid + '"]');
+  S = await state();
+  assert.ok(!S.skills.some(x => x.id === sid) && !S.crew[cid].skills.includes(sid));
+  await page.click('[data-tab="board"]');
+});
+
 test('master list filter: ticks are kept even when the import is cancelled', async () => {
   await page.click('[data-tab="roster"]');
   await page.evaluate(() => { document.querySelector('#fileMaster').value = ''; });

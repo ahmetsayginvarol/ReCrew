@@ -80,3 +80,22 @@ test('edited on the card: the next master list import keeps those fields, update
   assert.strictEqual(out.c0.department, 'DINING');
   assert.strictEqual(out.c1.department, 'DINING');
 });
+
+test('skills: presets in groups, older saves get them, added once by name, deleted off everyone', () => {
+  const S = M.empty();
+  assert.ok(S.skills.length >= 40);
+  assert.deepStrictEqual([...new Set(S.skills.map(k => k.group))], M.SKILL_GROUPS);
+  assert.ok(S.skills.some(k => k.name === 'Pastry' && k.group === 'Posts & stations'));
+  const old = JSON.parse(JSON.stringify(S)); delete old.skills;
+  assert.strictEqual(M.upgrade(old).skills.length, S.skills.length);
+  const k = M.addSkill(S, '  Sushi   bar ', 'Posts & stations');
+  assert.strictEqual(k.name, 'Sushi bar');
+  assert.strictEqual(M.addSkill(S, 'sushi BAR').id, k.id, 'the same name is not added twice');
+  assert.strictEqual(M.addSkill(S, '   '), null);
+  S.crew.a = { id: 'a', name: 'Tan, Wei', skills: [k.id, S.skills[0].id] };
+  S.crew.b = { id: 'b', name: 'Kim, Min', skills: [S.skills[0].id] };
+  assert.strictEqual(M.skillName(S, k.id), 'Sushi bar');
+  assert.strictEqual(M.removeSkill(S, k.id), 1);
+  assert.deepStrictEqual(S.crew.a.skills, [S.skills[0].id]);
+  assert.ok(!S.skills.some(x => x.id === k.id));
+});

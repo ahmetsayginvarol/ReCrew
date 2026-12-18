@@ -330,13 +330,15 @@
     var d = day(), on = {};
     if (d) d.assigns.forEach(function (a) { on[a.crew] = (on[a.crew] || 0) + 1; });
     var q = N.key(ui.search);
-    var list = M.crewList(S).filter(function (p) { return !q || N.key(p.name).indexOf(q) >= 0 || p.name.toLowerCase().indexOf(ui.search.toLowerCase()) >= 0; });
+    var sq = ui.search.toLowerCase().trim();
+    var skillsOf = function (p) { return (p.skills || []).map(function (k) { return M.skillName(S, k); }).filter(Boolean); };
+    var list = M.crewList(S).filter(function (p) { return !q || N.key(p.name).indexOf(q) >= 0 || p.name.toLowerCase().indexOf(sq) >= 0 || (sq.length > 2 && skillsOf(p).some(function (n) { return n.toLowerCase().indexOf(sq) >= 0; })); });
     if (ui.onlyFree) list = list.filter(function (p) { return !on[p.id]; });
     list.sort(function (a, b) { return (crewStatus(a).ok ? 0 : 1) - (crewStatus(b).ok ? 0 : 1) || a.name.localeCompare(b.name); });
     $('#crewList').innerHTML = list.length ? list.map(function (p) {
       var st = crewStatus(p);
-      return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '')) + '">' +
-        '<div class="nm">' + esc(p.name) + (p.position ? '<div class="pos">' + esc(p.position) + '</div>' : '') + '</div>' +
+      return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '') + (skillsOf(p).length ? '\nSkills: ' + skillsOf(p).join(', ') : '')) + '">' +
+        '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 ? '<div class="pos">' + esc(p.position || '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
         (on[p.id] ? '<span class="tag ok">on</span>' : '') + (st.tag ? '<span class="tag ' + (st.ok ? 'warn' : 'bad') + '">' + esc(st.tag) + '</span>' : '') + '</div>';
     }).join('') : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches.' : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
     renderPickBar();
@@ -669,8 +671,9 @@
     var own = p.own || {}, offs = (p.daysOff || []).slice().sort();
     tab = tab === 'day' && !d ? 'profile' : (tab || 'profile');
     var st = M.available(S, p, to), stTag = p.active === false ? '<span class="tag bad">left the list</span>' : !st.ok ? '<span class="tag bad">' + esc({ dayoff: 'day off', notyet: 'not on board yet', signedoff: 'signed off' }[st.why] || st.why) + '</span>' : '<span class="tag ok">on board</span>';
-    var head = '<div class="cardhead"><div><div class="muted" style="font-size:12.5px">' + esc([p.position, p.department, p.nationality].filter(Boolean).join(' · ') || 'No details yet') + '</div></div><div>' + stTag + (!p.fromList ? ' <span class="tag warn">not on the master list</span>' : '') + '</div></div>' +
-      '<div class="seg cardtabs">' + [['day', 'This day', !!d], ['profile', 'Profile', true], ['history', 'Work & hours', true]].filter(function (x) { return x[2]; }).map(function (x) { return '<button type="button" data-dlg="tab:' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    var head = '<div class="cardhead"><div><div class="muted" style="font-size:12.5px">' + esc([p.position, p.department, p.nationality].filter(Boolean).join(' · ') || 'No details yet') + '</div>' +
+      ((p.skills || []).length ? '<div class="skillrow">' + p.skills.map(function (k) { return M.skillName(S, k); }).filter(Boolean).map(function (n) { return '<span class="tag skill">' + esc(n) + '</span>'; }).join('') + '</div>' : '') + '</div><div>' + stTag + (!p.fromList ? ' <span class="tag warn">not on the master list</span>' : '') + '</div></div>' +
+      '<div class="seg cardtabs">' + [['day', 'This day', !!d], ['profile', 'Profile', true], ['skills', 'Skills' + ((p.skills || []).length ? ' · ' + p.skills.length : ''), true], ['history', 'Work & hours', true]].filter(function (x) { return x[2]; }).map(function (x) { return '<button type="button" data-dlg="tab:' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
     /* this day */
     var dayHtml = '';
     if (d) {
@@ -693,6 +696,16 @@
       '<label class="f" for="cpNotes">Notes</label><textarea id="cpNotes" rows="3">' + esc(p.notes || '') + '</textarea>' +
       ((p.aliases || []).length ? '<p class="muted" style="font-size:12px">Other spellings known: ' + esc(p.aliases.join(' / ')) + '</p>' : '') +
       (p.fromList ? '<p class="muted" style="font-size:12px">Name, number, position and dates come from the master list. What you change here is kept when the list is imported again' + (Object.keys(own).length ? ' · <button type="button" class="link" data-dlg="unown">let the list update ' + Object.keys(own).length + ' edited field' + (Object.keys(own).length > 1 ? 's' : '') + ' again</button>' : '') + '.</p>' : '');
+    /* skills: the list's groups, ticked as chips; a skill not in the list can be added here */
+    var mineSk = p.skills || [];
+    var groups = M.SKILL_GROUPS.concat((S.skills || []).map(function (k) { return k.group; }).filter(function (g, i, a) { return M.SKILL_GROUPS.indexOf(g) < 0 && a.indexOf(g) === i; }));
+    var skillHtml = '<p class="muted" style="margin-top:0;font-size:12.5px">Tick what ' + esc(p.name.split(',')[1] ? p.name.split(',')[1].trim().split(' ')[0] : p.name) + ' can do. The list is edited in Templates → Skills. Skills can be searched in the crew list.</p>' +
+      groups.map(function (g) {
+        var ks = (S.skills || []).filter(function (k) { return k.group === g; }); if (!ks.length) return '';
+        return '<div class="ch">' + esc(g) + '</div><div class="skillpick">' + ks.map(function (k) { return '<label class="sk"><input type="checkbox" data-skill="' + k.id + '"' + (mineSk.indexOf(k.id) >= 0 ? ' checked' : '') + '><span>' + esc(k.name) + '</span></label>'; }).join('') + '</div>';
+      }).join('') +
+      '<div class="ch">Not in the list?</div><div class="addskill"><input type="text" id="skNew" placeholder="A skill, e.g. Sushi bar" maxlength="40"><select id="skGroup">' + groups.map(function (g) { return '<option' + (g === 'Other' ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select><button type="button" class="sbtn" data-dlg="addskill">Add and tick</button></div>' +
+      '<div class="skillpick" id="skAdded"></div>';
     /* work & hours */
     var top = Object.keys(tot.byDuty).sort(function (a, b) { return tot.byDuty[b] - tot.byDuty[a]; });
     var histHtml = '<div class="tiles">' +
@@ -708,6 +721,7 @@
       }).join('') + '</tbody></table>' : '<p class="muted">No planned days yet.</p>');
     var panels = (d ? '<div class="cpanel" data-panel="day"' + (tab === 'day' ? '' : ' hidden') + '>' + dayHtml + '</div>' : '') +
       '<div class="cpanel" data-panel="profile"' + (tab === 'profile' ? '' : ' hidden') + '>' + profHtml + '</div>' +
+      '<div class="cpanel" data-panel="skills"' + (tab === 'skills' ? '' : ' hidden') + '>' + skillHtml + '</div>' +
       '<div class="cpanel" data-panel="history"' + (tab === 'history' ? '' : ' hidden') + '>' + histHtml + '</div>';
     var offList = offs.slice();
     dialog(p.name, head + panels, (d && d.assigns.some(function (a) { return a.crew === cid; }) ? [{ id: 'rm', label: 'Take off this day', cls: 'danger' }] : []).concat([{ id: 'cancel', label: 'Close' }, { id: 'ok', label: 'Save', cls: 'primary' }]),
@@ -717,12 +731,25 @@
         if (act.indexOf('go:') === 0) { closeDlg(); ui.iso = act.slice(3); ui.tab = 'board'; render(); return; }
         if (act.indexOf('edit:') === 0) { closeDlg(); return openAssign(act.slice(5)); }
         if (act.indexOf('rmoff:') === 0) { var x0 = act.slice(6); offList = offList.filter(function (x) { return x !== x0; }); var chip = $$('#cpOffs .chip').filter(function (c) { return c.querySelector('[data-dlg="' + act + '"]'); })[0]; if (chip) chip.remove(); return; }
+        if (act === 'addskill') {
+          var nm = $('#skNew').value.replace(/\s+/g, ' ').trim(); if (!nm) { $('#skNew').focus(); return; }
+          var known = (S.skills || []).filter(function (k) { return k.name.toLowerCase() === nm.toLowerCase(); })[0];
+          if (known) { var cb = $('#dlg input[data-skill="' + known.id + '"]'); if (cb) cb.checked = true; toast(known.name + ' is in the list: ticked.'); }
+          else if (!$$('#skAdded input').some(function (x) { return x.getAttribute('data-newskill').toLowerCase() === nm.toLowerCase(); })) {
+            var lab = document.createElement('label'); lab.className = 'sk';
+            lab.innerHTML = '<input type="checkbox" checked data-newskill="' + esc(nm) + '" data-group="' + esc($('#skGroup').value) + '"><span>' + esc(nm) + ' <small class="muted">(new)</small></span>';
+            $('#skAdded').appendChild(lab);
+          }
+          $('#skNew').value = ''; return;
+        }
         if (act === 'unown') { closeDlg(); change(function () { delete S.crew[cid].own; }); toast('The next master list import updates ' + name(cid) + ' again.'); return; }
         if (act === 'rm') { closeDlg(); change(function () { var dd = day(); dd.assigns = dd.assigns.filter(function (x) { return x.crew !== cid; }); }); return; }
         if (act !== 'ok') return;
         var vals = {}; PROFILE.forEach(function (f) { vals[f[0]] = $('#cp_' + f[0]).value.trim(); });
         if (!vals.name) { toast('A name is needed.'); return; }
         if ((vals.signOn && !T.isIso(vals.signOn)) || (vals.signOff && !T.isIso(vals.signOff))) { toast('Dates as day/month/year, please.'); return; }
+        var skOn = $$('#dlg input[data-skill]').filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-skill'); });
+        var skNew = $$('#dlg input[data-newskill]').filter(function (x) { return x.checked; }).map(function (x) { return [x.getAttribute('data-newskill'), x.getAttribute('data-group')]; });
         var addOff = $('#cpAddOff').value, notes = $('#cpNotes').value, dinner = $('#cpDin').checked;
         var din = $('#cdDin') ? $('#cdDin').value : null, offToday = $('#cdOff') ? $('#cdOff').checked : null, add = $('#cdAdd') ? $('#cdAdd').value : '';
         closeDlg();
@@ -736,6 +763,9 @@
             if (q.fromList) { q.own = q.own || {}; q.own[k] = true; }
           });
           q.dinner = dinner; q.notes = notes;
+          skNew.forEach(function (x) { var k = M.addSkill(S, x[0], x[1]); if (k && skOn.indexOf(k.id) < 0) skOn.push(k.id); });
+          /* in the list's order */
+          q.skills = (S.skills || []).map(function (k) { return k.id; }).filter(function (k) { return skOn.indexOf(k) >= 0; });
           var ol = offList.slice(); if (addOff && T.isIso(addOff) && ol.indexOf(addOff) < 0) ol.push(addOff);
           if (offToday !== null) { ol = ol.filter(function (x) { return x !== ui.iso; }); if (offToday) ol.push(ui.iso); }
           q.daysOff = ol.sort();
@@ -978,13 +1008,14 @@
       ((f.departments || []).length || (f.positions || []).length ? ' · My crew: ' + esc((f.departments || []).concat(f.positions || []).join(', ')) : '') + '</p>' +
       '<div class="toolbar"><button class="sbtn primary" data-act="importmaster">Import the master list…</button><button class="sbtn" data-act="addcrew">Add a person</button>' +
       '<input type="search" id="rq" placeholder="Find…" value="' + esc(ui.rq || '') + '"><label class="chk" style="margin:0"><input type="checkbox" id="showGone"' + (showGone ? ' checked' : '') + '> Show people who left</label></div>' +
-      '<table class="grid"><thead><tr><th>Name</th><th>Position</th><th>No.</th><th>Sign on</th><th>Sign off</th><th>Dinner</th><th>Days off</th><th>Notes</th><th></th></tr></thead><tbody>' +
+      '<table class="grid"><thead><tr><th>Name</th><th>Position</th><th>No.</th><th>Sign on</th><th>Sign off</th><th>Dinner</th><th>Skills</th><th>Days off</th><th>Notes</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
         var st = p.active === false ? '<span class="tag bad">left</span>' : !p.fromList ? '<span class="tag warn">not on list</span>' : '';
         return '<tr data-crew="' + p.id + '"><td><button type="button" class="link name" data-card="' + p.id + '" title="Open the crew card">' + esc(p.name) + '</button> ' + st + ((p.aliases || []).length ? '<br><span class="muted" style="font-size:11.5px" title="' + esc(p.aliases.join(' / ')) + '">' + p.aliases.length + ' other spelling' + (p.aliases.length > 1 ? 's' : '') + ' known</span>' : '') + '</td>' +
           '<td>' + esc(p.position || '') + '<br><span class="muted" style="font-size:11.5px">' + esc(p.department || '') + '</span></td><td>' + esc(p.empNo || '') + '</td>' +
           '<td>' + (p.signOn ? esc(T.dateText(p.signOn, true)) : '') + '</td><td>' + (p.signOff ? esc(T.dateText(p.signOff, true)) : '') + '</td>' +
           '<td><input type="checkbox" data-din="' + p.id + '"' + (p.dinner === false ? '' : ' checked') + ' title="Works dinner as usual (counts for rest)"></td>' +
+          '<td><button type="button" class="link" data-card="' + p.id + '" data-cardtab="skills" title="' + esc((p.skills || []).map(function (k) { return M.skillName(S, k); }).filter(Boolean).join(', ')) + '">' + ((p.skills || []).length ? p.skills.length + ' skill' + (p.skills.length > 1 ? 's' : '') : 'add') + '</button></td>' +
           '<td><div class="chips">' + (p.daysOff || []).slice().sort().map(function (x) { return '<span class="chip">' + esc(T.dateText(x)) + '<button type="button" data-rmoff="' + p.id + '" data-d="' + x + '" aria-label="Remove">×</button></span>'; }).join('') +
           '<input type="date" data-addoff="' + p.id + '" style="height:28px;width:130px;border:1px solid var(--line);border-radius:6px" title="Add a day off"></div></td>' +
           '<td><input type="text" data-notes="' + p.id + '" value="' + esc(p.notes || '') + '" style="min-width:160px"></td>' +
@@ -1009,10 +1040,22 @@
           '<td style="text-align:center"><input type="checkbox" data-dst="' + d.id + '"' + (d.stations ? ' checked' : '') + ' title="Station chart for this duty"></td>' +
           '<td class="row-actions"><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="-1" title="Up"' + (i ? '' : ' disabled') + '>↑</button><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="1" title="Down"' + (i < ds.length - 1 ? '' : ' disabled') + '>↓</button><button class="sbtn danger" type="button" data-deld="' + d.id + '" title="Delete">×</button></td></tr>';
       }).join('') + '</tbody></table>' +
-      stationsCard() +
+      stationsCard() + skillsCard() +
       '<div class="card" style="margin-top:16px"><h2>Sheet titles</h2><div class="form">' + Object.keys(S.settings.sheets).map(function (k) { return '<label>' + k + ' sheet title</label><input type="text" data-sheet="' + k + '" value="' + esc(S.settings.sheets[k]) + '">'; }).join('') + '</div></div>';
   }
 
+  function skillsCard() {
+    var l = S.skills || [], groups = M.SKILL_GROUPS.concat(l.map(function (k) { return k.group; }).filter(function (g, i, a) { return M.SKILL_GROUPS.indexOf(g) < 0 && a.indexOf(g) === i; }));
+    var used = {}; Object.keys(S.crew).forEach(function (c) { (S.crew[c].skills || []).forEach(function (k) { used[k] = (used[k] || 0) + 1; }); });
+    return '<div class="card" style="margin-top:16px"><h2>Skills</h2><p class="muted" style="margin:0 0 8px;font-size:12.5px">The skills ticked on the crew card (Skills tab). Rename one and everyone who has it keeps it. Deleting one takes it off everyone.</p>' +
+      groups.map(function (g) {
+        var ks = l.filter(function (k) { return k.group === g; }); if (!ks.length) return '';
+        return '<div class="ch">' + esc(g) + '</div><div class="skilledit">' + ks.map(function (k) {
+          return '<span class="chip"><input type="text" data-skname="' + k.id + '" value="' + esc(k.name) + '" aria-label="Skill name" size="' + Math.max(6, k.name.length) + '">' + (used[k.id] ? '<span class="muted" title="People with this skill">' + used[k.id] + '</span>' : '') + '<button type="button" data-skdel="' + k.id + '" aria-label="Delete ' + esc(k.name) + '">×</button></span>';
+        }).join('') + '</div>';
+      }).join('') +
+      '<div class="toolbar" style="margin-top:10px"><input type="text" id="tplSkill" placeholder="New skill" maxlength="40" style="height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px"><select id="tplSkillGroup" style="height:32px">' + groups.map(function (g) { return '<option' + (g === 'Other' ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select><button class="sbtn" data-act="addskill">Add a skill</button><button class="sbtn" data-act="resetskills" title="Put back any preset skill that was deleted">Restore the presets</button></div></div>';
+  }
   var TINTS = [['', 'None'], ['DEEBF7', 'Blue'], ['FFFFCC', 'Yellow'], ['E2EFDA', 'Green'], ['FCE4D6', 'Orange']];
   function stationsCard() {
     var l = S.stations || [];
@@ -1075,7 +1118,7 @@
 
   /* ---------------- events ---------------- */
   function onClick(e) {
-    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel],[data-card]');
+    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel],[data-card],[data-skdel]');
     if (!t) { $('#menu').classList.remove('open'); return; }
     if (t.hasAttribute('data-dlg')) { if (dlgHandler) dlgHandler(t.getAttribute('data-dlg')); return; }
     if (t.hasAttribute('data-tab')) { ui.tab = t.getAttribute('data-tab'); render(); return; }
@@ -1110,6 +1153,8 @@
     if (act === 'switchteam') return openSwitch();
     if (act === 'copyst') return copyStationsFrom(t.getAttribute('data-from'));
     if (act === 'view') { ui.view = t.getAttribute('data-v'); ui.sel = null; renderBoard(); return; }
+    if (act === 'addskill') { var nv = $('#tplSkill').value, gv = $('#tplSkillGroup').value; if (!nv.trim()) { $('#tplSkill').focus(); return; } change(function () { M.addSkill(S, nv, gv); }); return; }
+    if (act === 'resetskills') { var nb = 0; change(function () { M.defaultSkills().forEach(function (k) { if (!(S.skills || []).some(function (x) { return x.name.toLowerCase() === k.name.toLowerCase(); })) { M.addSkill(S, k.name, k.group); nb++; } }); }); toast(nb ? nb + ' preset skill' + (nb > 1 ? 's' : '') + ' put back.' : 'Every preset skill is in the list.'); return; }
     if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
     if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = { id: id, name: 'NEW DUTY', sheet: 'MDR', ranges: { sea: [], port: [] }, target: { sea: 0, port: 0 }, order: M.dutyList(S).length, half: 0 }; }); return; }
     if (act === 'addcrew') {
@@ -1120,7 +1165,7 @@
       var cid = t.getAttribute('data-dinner');
       change(function () { var d = day(); d.dinner = d.dinner || {}; d.dinner[cid] = !M.worksDinner(S, cid, ui.iso); }); return;
     }
-    if (t.hasAttribute('data-card')) return openCard(t.getAttribute('data-card'), 'profile');
+    if (t.hasAttribute('data-card')) return openCard(t.getAttribute('data-card'), t.getAttribute('data-cardtab') || 'profile');
     if (t.hasAttribute('data-crewday')) {
       var cd = t.getAttribute('data-crewday');
       if (e.ctrlKey || e.metaKey || e.shiftKey || ui.multi) { togglePick(cd, e.shiftKey, $$('#gantt .grow[data-row]').map(function (r) { return r.getAttribute('data-row'); })); renderBoard(); return; }
@@ -1159,6 +1204,11 @@
       var pk = picked(); if (!pk.length) return; e.preventDefault();
       if (pk.length > 1) placeMany(t.getAttribute('data-sdrop'), pk); else { placeAt(t.getAttribute('data-sdrop'), pk[0]); ui.picks = []; }
       return;
+    }
+    if (t.hasAttribute('data-skdel')) {
+      var kd = t.getAttribute('data-skdel'), kn = M.skillName(S, kd), who = Object.keys(S.crew).filter(function (c) { return (S.crew[c].skills || []).indexOf(kd) >= 0; }).length;
+      if (who && !confirm('Delete the skill “' + kn + '”? ' + who + ' ' + (who > 1 ? 'people have' : 'person has') + ' it ticked; it is taken off them.')) return;
+      change(function () { M.removeSkill(S, kd); }); return;
     }
     if (t.hasAttribute('data-smv')) {
       var si = +t.getAttribute('data-smv'), sd2 = +t.getAttribute('data-dir');
@@ -1200,6 +1250,13 @@
     }
     if (t.hasAttribute('data-closed')) { var sc = t.getAttribute('data-closed'); change(function () { M.setClosed(S, ui.iso, ui.view, sc, t.checked); }); return; }
     if (t.hasAttribute('data-dst')) { var d6 = t.getAttribute('data-dst'); change(function () { S.duties[d6].stations = t.checked; }); return; }
+    if (t.hasAttribute('data-skname')) {
+      var kid = t.getAttribute('data-skname'), nv2 = t.value.replace(/\s+/g, ' ').trim(), sk = (S.skills || []).filter(function (x) { return x.id === kid; })[0];
+      if (!sk) return;
+      if (!nv2) { t.value = sk.name; return; }
+      if ((S.skills || []).some(function (x) { return x.id !== kid && x.name.toLowerCase() === nv2.toLowerCase(); })) { toast('“' + nv2 + '” is already in the list.'); t.value = sk.name; return; }
+      change(function () { sk.name = nv2; }); return;
+    }
     if (t.hasAttribute('data-sf')) {
       var sv = S.stations[+t.getAttribute('data-si')], f = t.getAttribute('data-sf');
       change(function () { sv[f] = f === 'tint' ? t.value : t.value.replace(/\s+/g, ' ').trim(); }); return;

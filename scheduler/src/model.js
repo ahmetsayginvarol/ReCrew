@@ -5,6 +5,7 @@
  *                  fromList, active, notes, daysOff:[iso], aliases:[name key], dinner?: bool}}
  *   duties   {id: {id, name, sheet, ranges: {sea: [[s,e]..], port: [[s,e]..]}, target: {sea, port}, order, half}}
  *   days     {iso: {iso, kind: 'sea'|'port', port, assigns: [{id, crew, duty, ranges, lead, note}], dinner: {crewId: bool}, overrides: []}}
+ *   skills   [{id, name, group}] the skills offered on the crew card; a person's are crew[id].skills: [skill id]
  *   stations [{id, label, tables, tint}] the MDR station chart as printed (ST # | tables | two names)
  *   day.stations {dutyId: {stationId: {closed, crew: [crewId|null, crewId|null]}}} for duties marked "stations"
  *   settings rest rule numbers, dinner hours, view hours, snap
@@ -55,6 +56,40 @@
       ['23/19', 'STNB // Station', YELLOW], ['PASTRY', '', YELLOW], ['TOAST', '', YELLOW], ['STBY / SET-UP DR @ 8am', '', YELLOW], ['HOST', '', YELLOW], ['STBY / SET-UP', '', YELLOW]
     ].map(function (x, i) { return { id: 's' + (i + 1), label: x[0], tables: x[1], tint: x[2] || '' }; });
   }
+  /* skills to tick on the crew card; Templates → Skills edits the list */
+  function defaultSkills() {
+    var g = {
+      'Service': ['Waiter (table service)', 'Assistant waiter', 'Head waiter / section lead', 'Host / hostess', 'Wine service / sommelier', 'Bar service', 'Buffet service', 'Room service', 'Banquets & special events', 'Fine dining / specialty restaurant'],
+      'Posts & stations': ['Pastry', 'Toast', 'Eggs / omelette station', 'Coffee & tea', 'Juice bar', 'Carving station', 'Set-up / stand-by', 'Pantry', 'Bell box pantry', 'Galley runner', 'Water station (shoreside)'],
+      'Safety & hygiene': ['Food safety / hygiene certificate', 'Allergen handling', 'Quarantine / outbreak team', 'First aid', 'Crowd management', 'Fire team / emergency duty'],
+      'Languages': ['English', 'Spanish', 'Italian', 'German', 'French', 'Portuguese', 'Chinese (Mandarin)', 'Japanese', 'Hindi', 'Tagalog'],
+      'Other': ['Trainer / mentor', 'Opening team', 'Closing team', 'Can lead a group', 'Cash / POS handling']
+    };
+    var out = [], n = 0;
+    Object.keys(g).forEach(function (grp) { g[grp].forEach(function (name) { n++; out.push({ id: 'k' + n, name: name, group: grp }); }); });
+    return out;
+  }
+  var SKILL_GROUPS = ['Service', 'Posts & stations', 'Safety & hygiene', 'Languages', 'Other'];
+  function skillName(S, id) { var k = (S.skills || []).filter(function (x) { return x.id === id; })[0]; return k ? k.name : ''; }
+  /* a new skill (or the one of that name already in the list) */
+  function addSkill(S, name, group) {
+    name = String(name || '').replace(/\s+/g, ' ').trim(); if (!name) return null;
+    var have = (S.skills || []).filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
+    if (have) return have;
+    var k = { id: rid('k'), name: name, group: group || 'Other' }, l = (S.skills || []).slice(), at = -1;
+    /* at the end of its group, so the list stays in groups */
+    l.forEach(function (x, i) { if (x.group === k.group) at = i; });
+    l.splice(at < 0 ? l.length : at + 1, 0, k);
+    S.skills = l;
+    return k;
+  }
+  /* a skill taken out of the list is taken off everyone */
+  function removeSkill(S, id) {
+    S.skills = (S.skills || []).filter(function (x) { return x.id !== id; });
+    var n = 0;
+    Object.keys(S.crew).forEach(function (c) { var p = S.crew[c]; if (p.skills && p.skills.indexOf(id) >= 0) { p.skills = p.skills.filter(function (x) { return x !== id; }); n++; } });
+    return n;
+  }
   function defaultSettings() {
     return {
       rest: { minRest: 60, daily: 600, weekly: 4620, longPart: 360, maxWork: 840 },
@@ -65,7 +100,7 @@
     };
   }
   function empty() {
-    return { version: VERSION, crew: {}, duties: defaultDuties(), stations: defaultStations(), days: {}, settings: defaultSettings(), master: { learned: {}, filter: { departments: [], positions: [] }, last: null }, log: [] };
+    return { version: VERSION, crew: {}, duties: defaultDuties(), stations: defaultStations(), skills: defaultSkills(), days: {}, settings: defaultSettings(), master: { learned: {}, filter: { departments: [], positions: [] }, last: null }, log: [] };
   }
   /* older saves get whatever was added since */
   function upgrade(S) {
@@ -570,7 +605,7 @@
   var api = { VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
-    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart };
+    defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.model = api; }
 })(typeof window !== 'undefined' ? window : this);
