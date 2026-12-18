@@ -41,6 +41,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - a headcount curve per duty, with its target line;
   - a new day starts empty, or from another day's team with the right sea/port times.
 - **Pick several:** Ctrl+click names in the crew list (Shift+click for a run), or tick "Pick several" on a touch screen; Ctrl+click on timeline names picks people already on the day. Then tap a duty, drag them onto one, or use the bar under the list: "Add to a duty…", "Take off the day", Clear. On the station chart they fill the place tapped and the next free places. Esc clears the picks.
+- **Remove from the timeline:** each row on the timeline has a tick box, and each duty heading one that ticks its whole group (Shift+tick for a run, Ctrl+click on a name works too). With anyone ticked, the bar above the timeline shows "N selected · Remove selected · Clear selection"; the Delete key (or Backspace) does the same as Remove selected. The people are taken off the day, all their duties; Undo brings them back. One duty only: right-click its bar → Take off.
 - **Clear board** (above the timeline): takes everyone off the day, with its station charts and dinner changes; the day stays (sea or port, port name). Undo brings it back.
 - **Crew card:** click a name on the timeline, double-click one in the crew list, click a name in the Roster, or right-click → Crew card. Three tabs:
   - **This day:** the person's duties (edit each), add a duty, dinner, day off.

@@ -438,6 +438,44 @@ test('skills: tick presets and add one on the crew card; find people by skill; e
   await page.click('[data-tab="board"]');
 });
 
+test('remove from the timeline: tick rows, then Remove selected or the Delete key; a group at once', async () => {
+  const D = '2026-12-07';
+  await page.click('[data-tab="board"]');
+  let S = await state();
+  const n0 = S.days[D].assigns.length;
+  const rows = page.locator('#gantt .grow[data-row]');
+  const a = await rows.nth(0).getAttribute('data-row'), b = await rows.nth(1).getAttribute('data-row');
+  await page.click('#gantt input[data-rowpick="' + a + '"]');
+  await page.click('#gantt input[data-rowpick="' + b + '"]');
+  assert.ok(!(await page.locator('#dlg[open]').count()), 'ticking does not open the card');
+  assert.match(await page.locator('#viewBar').innerText(), /2 selected/);
+  await page.screenshot({ path: path.join(SHOTS, 'remove-selected.png') });
+  await page.click('[data-act="removesel"]');
+  S = await state();
+  assert.ok(!S.days[D].assigns.some(x => x.crew === a || x.crew === b));
+  assert.ok(!(await page.locator('[data-act="removesel"]').count()), 'the button goes once nobody is selected');
+  await page.click('[data-act="undo"]');
+  S = await state();
+  assert.strictEqual(S.days[D].assigns.length, n0);
+  /* a whole group by its heading, then the key */
+  const sec = page.locator('#gantt .gsec').first();
+  const dutyId = await sec.getAttribute('data-duty');
+  await sec.locator('input[data-secpick]').click();
+  const inGroup = await page.evaluate(id => {
+    const out = []; let on = false;
+    document.querySelectorAll('#gantt .gsec, #gantt .grow[data-row]').forEach(el => { if (el.classList.contains('gsec')) on = el.getAttribute('data-duty') === id; else if (on) out.push(el.getAttribute('data-row')); });
+    return out;
+  }, dutyId);
+  assert.ok(inGroup.length > 1);
+  assert.match(await page.locator('#viewBar').innerText(), new RegExp(inGroup.length + ' selected'));
+  await page.keyboard.press('Delete');
+  S = await state();
+  assert.ok(!S.days[D].assigns.some(x => inGroup.includes(x.crew)));
+  await page.click('[data-act="undo"]');
+  S = await state();
+  assert.strictEqual(S.days[D].assigns.length, n0);
+});
+
 test('master list filter: ticks are kept even when the import is cancelled', async () => {
   await page.click('[data-tab="roster"]');
   await page.evaluate(() => { document.querySelector('#fileMaster').value = ''; });

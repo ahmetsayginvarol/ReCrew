@@ -276,6 +276,16 @@ button.link.name:hover{color:var(--accent);text-decoration:underline}
 .db .addskill input{flex:1 1 220px;width:auto;margin:0}
 .db .addskill select{flex:0 1 200px;width:auto;margin:0}
 .db .addskill button{flex:none}
+
+/* selecting rows on the timeline */
+.rowpick{width:15px;height:15px;margin:0 2px 0 0;flex:none;accent-color:var(--accent);cursor:pointer;opacity:.45}
+.grow:hover .rowpick,.gsec:hover .rowpick,.rowpick:checked,.rowpick:focus-visible{opacity:1}
+.gsec .rowpick{vertical-align:-2px;margin-right:7px}
+.viewbar .selinfo{font-weight:700;color:var(--accent);font-size:13px}
+.viewbar{flex-wrap:wrap;row-gap:6px}
+.viewbar .sbtn,.viewbar .seg button{white-space:nowrap}
+.viewbar .seg{flex-wrap:nowrap}
+.viewbar .selgrp{display:inline-flex;align-items:center;gap:6px}
 </style>
 </head>
 <body>
@@ -3522,7 +3532,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     $('#viewBar').hidden = false;
     $('#viewBar').innerHTML = (sd.length ? '<div class="seg"><button type="button" data-act="view" data-v="timeline" class="' + (ui.view === 'timeline' ? 'on' : '') + '">Timeline</button>' +
       sd.map(function (x) { var c = M.chart(S, ui.iso, x.id); return '<button type="button" data-act="view" data-v="' + x.id + '" class="' + (ui.view === x.id ? 'on' : '') + '">Stations · ' + esc(x.name) + (c.free.length ? ' <span class="tag warn">' + c.free.length + ' to place</span>' : '') + '</button>'; }).join('') + '</div>' : '') +
-      '<span class="spacer"></span><button type="button" class="sbtn" data-act="clearboard" title="Take everyone off this day">✕ Clear board</button><button type="button" class="sbtn" data-act="switchteam" title="Everyone on one shift goes to the other, and the other way round">⇄ Switch team</button>';
+      '<span class="spacer"></span>' + (function () { var n = onDayPicked().length; return n ? '<span class="selgrp"><span class="selinfo">' + n + ' selected</span><button type="button" class="sbtn danger" data-act="removesel" title="Take the selected people off this day (Delete key)">🗑 Remove selected</button><button type="button" class="sbtn" data-act="pickclear">Clear selection</button></span>' : ''; })() + '<button type="button" class="sbtn" data-act="clearboard" title="Take everyone off this day">✕ Clear board</button><button type="button" class="sbtn" data-act="switchteam" title="Everyone on one shift goes to the other, and the other way round">⇄ Switch team</button>';
     var st = ui.view !== 'timeline';
     $('#dutyBar').hidden = st; $('#gantt').hidden = st; $('#stations').hidden = !st;
     if (st) renderStations(ui.view); else { renderDutyBar(); renderGantt(); }
@@ -3683,6 +3693,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   /* ---- picking several people: Ctrl-click (or "Pick several"), Shift-click for a run; then a duty, a place,
      or the bar's actions apply to all of them ---- */
+  /* the picked people who are on the day */
+  function onDayPicked() { var d = day(); return d ? picked().filter(function (k) { return d.assigns.some(function (a) { return a.crew === k; }); }) : []; }
+  function removePicked() {
+    var who = onDayPicked(), d = day(); if (!who.length) return false;
+    change(function () { d.assigns = d.assigns.filter(function (a) { return who.indexOf(a.crew) < 0; }); clearPicks(); });
+    toast((who.length === 1 ? name(who[0]) : who.length + ' people') + ' removed from ' + T.dateText(ui.iso) + '. Undo puts ' + (who.length === 1 ? 'them' : 'them all') + ' back.', 5000);
+    return true;
+  }
   function picked() { return ui.picks.length ? ui.picks.slice() : ui.sel ? [ui.sel] : []; }
   function isPicked(cid) { return ui.picks.length ? ui.picks.indexOf(cid) >= 0 : ui.sel === cid; }
   function clearPicks() { ui.picks = []; ui.sel = null; ui.anchor = null; }
@@ -3780,7 +3798,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     }).sort(function (a, b) { return dutyIdx(a.first.duty) - dutyIdx(b.first.duty) || a.start - b.start || name(a.cid).localeCompare(name(b.cid)); });
     var html = '', sec = null, din = S.settings.dinner;
     ids.forEach(function (r) {
-      if (r.first.duty !== sec) { sec = r.first.duty; html += '<div class="gsec" data-drop="1" data-duty="' + sec + '" title="Drop a name here to add them to this duty">' + esc(S.duties[sec] ? S.duties[sec].name : '') + '</div>'; }
+      if (r.first.duty !== sec) {
+        sec = r.first.duty;
+        var inSec = ids.filter(function (x) { return x.first.duty === sec; }).map(function (x) { return x.cid; }), all = inSec.every(function (c) { return ui.picks.indexOf(c) >= 0; });
+        html += '<div class="gsec" data-drop="1" data-duty="' + sec + '" title="Drop a name here to add them to this duty"><input type="checkbox" class="rowpick" data-secpick="' + sec + '"' + (all ? ' checked' : '') + ' title="Select everyone in this group" aria-label="Select everyone in ' + esc(S.duties[sec] ? S.duties[sec].name : '') + '">' + esc(S.duties[sec] ? S.duties[sec].name : '') + '</div>';
+      }
       var bars = '';
       r.as.forEach(function (a) {
         var x = S.duties[a.duty];
@@ -3793,7 +3815,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         var dOn = M.worksDinner(S, r.cid, ui.iso);
         bars += '<div class="bar dinner' + (dOn ? '' : ' off') + '" data-dinner="' + r.cid + '" style="left:' + pct(din.from) + ';width:' + ((Math.min(din.to, S.settings.view.to) - din.from) / span() * 100) + '%" title="Dinner ' + T.fmt(din.from) + '-' + T.fmt(din.to) + ' (planned elsewhere; counts for rest). Click to switch for this day.">' + (dOn ? 'Dinner' : 'no dinner') + '</div>';
       }
-      html += '<div class="grow' + (ui.picks.indexOf(r.cid) >= 0 ? ' picked' : '') + '" data-row="' + r.cid + '"><div class="glabel" data-crewday="' + r.cid + '" title="Click: crew card · Ctrl+click: pick several"><span class="nm">' + esc(name(r.cid)) + '</span>' + (bad[r.cid] ? '<span class="bad" title="Rule problems">' + bad[r.cid] + '</span>' : '') + '</div><div class="track">' + bars + '</div></div>';
+      html += '<div class="grow' + (ui.picks.indexOf(r.cid) >= 0 ? ' picked' : '') + '" data-row="' + r.cid + '"><div class="glabel" data-crewday="' + r.cid + '" title="Click: crew card · tick or Ctrl+click: select"><input type="checkbox" class="rowpick" data-rowpick="' + r.cid + '"' + (ui.picks.indexOf(r.cid) >= 0 ? ' checked' : '') + ' aria-label="Select ' + esc(name(r.cid)) + '"><span class="nm">' + esc(name(r.cid)) + '</span>' + (bad[r.cid] ? '<span class="bad" title="Rule problems">' + bad[r.cid] + '</span>' : '') + '</div><div class="track">' + bars + '</div></div>';
     });
     $('#gantt').innerHTML = '<div class="gaxis">' + axisHtml() + '</div>' + (html || '<p class="hint" style="padding:20px">Nobody on this day yet. Drag names from the left onto a duty above.</p>');
     $('#dayArea').classList.toggle('target-hint', picked().length > 0);
@@ -4455,7 +4477,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   /* ---------------- events ---------------- */
   function onClick(e) {
-    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel],[data-card],[data-skdel]');
+    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel],[data-card],[data-skdel],[data-rowpick],[data-secpick]');
     if (!t) { $('#menu').classList.remove('open'); return; }
     if (t.hasAttribute('data-dlg')) { if (dlgHandler) dlgHandler(t.getAttribute('data-dlg')); return; }
     if (t.hasAttribute('data-tab')) { ui.tab = t.getAttribute('data-tab'); render(); return; }
@@ -4468,11 +4490,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (act === 'db') return dbClick();
     if (act === 'clearboard') return clearBoard();
     if (act === 'pickclear') { clearPicks(); render(); return; }
-    if (act === 'pickoff') {
-      var po = picked(), dd0 = day(), n0 = 0;
-      change(function () { dd0.assigns = dd0.assigns.filter(function (a) { if (po.indexOf(a.crew) >= 0) { n0++; return false; } return true; }); clearPicks(); });
-      toast(n0 + ' duty assignment' + (n0 === 1 ? '' : 's') + ' taken off. Undo puts them back.'); return;
-    }
+    if (act === 'pickoff' || act === 'removesel') { removePicked(); return; }
     if (act === 'print') return doPrint();
     if (act === 'pdf') return doPdf();
     if (act === 'excel') return doExcel();
@@ -4501,6 +4519,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (t.hasAttribute('data-dinner')) {
       var cid = t.getAttribute('data-dinner');
       change(function () { var d = day(); d.dinner = d.dinner || {}; d.dinner[cid] = !M.worksDinner(S, cid, ui.iso); }); return;
+    }
+    if (t.hasAttribute('data-rowpick')) { togglePick(t.getAttribute('data-rowpick'), e.shiftKey, $$('#gantt .grow[data-row]').map(function (r) { return r.getAttribute('data-row'); })); renderBoard(); return; }
+    if (t.hasAttribute('data-secpick')) {
+      var sd0 = t.getAttribute('data-secpick'), rows0 = $$('#gantt .grow[data-row]').filter(function (r) { var prev = r.previousElementSibling; while (prev && !prev.classList.contains('gsec')) prev = prev.previousElementSibling; return prev && prev.getAttribute('data-duty') === sd0; }).map(function (r) { return r.getAttribute('data-row'); });
+      if (!ui.picks.length && ui.sel) ui.picks = [ui.sel];
+      ui.sel = null;
+      if (t.checked) rows0.forEach(function (c) { if (ui.picks.indexOf(c) < 0) ui.picks.push(c); }); else ui.picks = ui.picks.filter(function (c) { return rows0.indexOf(c) < 0; });
+      renderBoard(); return;
     }
     if (t.hasAttribute('data-card')) return openCard(t.getAttribute('data-card'), t.getAttribute('data-cardtab') || 'profile');
     if (t.hasAttribute('data-crewday')) {
@@ -4678,6 +4704,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       $('#dlgForm').addEventListener('submit', function (e) { e.preventDefault(); if (dlgHandler) dlgHandler('ok'); });   /* Enter in a field */
       document.addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
+        var typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.classList.contains('rowpick');
+        if ((e.key === 'Delete' || e.key === 'Backspace') && ui.tab === 'board' && !$('#dlg').open && !typing && onDayPicked().length) { e.preventDefault(); removePicked(); return; }
         if (e.key === 'Escape') { closeCtx(); if (picked().length && !$('#dlg').open) { clearPicks(); render(); } }
       });
       render();
