@@ -33,14 +33,14 @@ with sync_playwright() as p:
     ok('day 2 loaded with empty board', A(pg)==0 and 'Thu' in st['meta']['dateText'])
     ok('day 1 kept in history', any(h['date'].startswith('Wed') and len(h['items'])==10 for h in st['history']))
     ok('repeat banner offered', pg.locator('.note.repeat').count()==1); pg.screenshot(path='test/shots/H_banner.png')
-    pg.click('[data-act=repeatlast]'); pg.wait_for_timeout(200)
+    pg.click('[data-act=repeatlast]'); pg.click('#rvGo'); pg.wait_for_timeout(200)
     st=pg.evaluate('window.__crew.state'); sm={s['id']:s['name'] for s in st['stations']}
     placed={e['name']:sm[st['assign'][e['id']]] for e in st['entries'] if e['id'] in st['assign']}
     same=all(names_day1.get(n)==s for n,s in placed.items())
     print('   placed', len(placed), 'toast:', pg.inner_text('#toast').split('\n')[0])
     ok('repeat places matching crew on same stations (shift header changed)', same and len(placed)==len([n for n in names_day1 if n!='Gupta Aman Navratna']))
     ok('new person left to place', pg.locator('#pool .chip .n', has_text='Newman Kelly Ann').count()==1 or 'Newman' not in str(names_day1))
-    pg.click('#btnUndo'); ok('repeat can be undone', A(pg)==0); pg.click('[data-act=repeatlast]')
+    pg.click('#btnUndo'); ok('repeat can be undone', A(pg)==0); pg.click('[data-act=repeatlast]'); pg.click('#rvGo')
     # adjust day 2, then go back to day 1 file: restore is offered, applied on click
     pg.drag_and_drop('.st >> nth=0 >> .chip >> nth=0', '.st >> nth=12')
     pg.set_input_files('#fileIn',X); pg.wait_for_timeout(500); pg.evaluate("(()=>{const d=document.getElementById('dlgDate'); if(d&&d.open) document.getElementById('dateAlt').click();})()"); pg.wait_for_timeout(400); pg.evaluate("(()=>{const d=document.getElementById('dlgSession'); if(d&&d.open) d.close();})()")
@@ -50,8 +50,8 @@ with sync_playwright() as p:
     back={e['name']:sm[st['assign'][e['id']]] for e in st['entries'] if e['id'] in st['assign']}
     ok('reloading day 1 restores its own assignments', back==names_day1)
     # dialog
-    pg.click('[data-act=exportmenu]'); pg.click('[data-act=days]'); ok('repeat dialog lists other day', pg.locator('#daysList .day').count()==1)
-    pg.screenshot(path='test/shots/H_dialog.png'); pg.click('#dlgDays .btn >> nth=0')
+    pg.click('[data-act=exportmenu]'); pg.click('[data-act=days]'); ok('repeat dialog lists other day', pg.locator('#rvDay option').count()==1)
+    pg.screenshot(path='test/shots/H_dialog.png'); pg.click('#dlgReview .btn >> nth=0')
     pg.reload(); pg.wait_for_selector('.chip'); pg.wait_for_timeout(150); pg.evaluate("(()=>{const d=document.getElementById('dlgSession'); if(d&&d.open) d.close();})()")
     ok('history survives restart', len(pg.evaluate('window.__crew.state.history'))==2)
     ok('no JS errors', not errs); print(errs)

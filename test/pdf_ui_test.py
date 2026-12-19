@@ -16,7 +16,7 @@ with sync_playwright() as p:
             # day 2 as PDF -> repeat banner
             pg.set_input_files('#fileIn','/tmp/pdfin/day2.pdf'); pg.wait_for_timeout(2500); pg.evaluate("(()=>{const d=document.getElementById('dlgSession'); if(d&&d.open) d.close();})()")
             ok('desktop: next-day PDF offers repeat', pg.locator('.note.repeat').count()==1)
-            pg.click('[data-act=repeatlast]'); ok('desktop: repeat works with PDF days', len(pg.evaluate('window.__crew.state.assign'))==1)
+            pg.click('[data-act=repeatlast]'); pg.click('#rvGo'); ok('desktop: repeat works with PDF days', len(pg.evaluate('window.__crew.state.assign'))==1)
             # scanned (image-only) pdf -> friendly message
             pg.set_input_files('#fileIn','/tmp/scan.pdf'); pg.wait_for_timeout(2500); pg.evaluate("(()=>{const d=document.getElementById('dlgSession'); if(d&&d.open) d.close();})()")
             ok('desktop: scanned PDF explained', 'scanned picture' in pg.inner_text('#toast'))

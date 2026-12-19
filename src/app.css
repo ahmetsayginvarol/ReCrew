@@ -545,3 +545,52 @@ dialog.wide{width:min(860px,96vw)}
 @media (max-width:400px){#top .brand{display:none}#top{gap:4px;padding:0 6px}#top .btn,#top .dbpill{padding-left:7px;padding-right:7px}}
 .chip .t.cin{background:#dff3e6;color:#1d6b3b;font-style:normal;font-weight:700}
 #syncPages{margin-top:14px}#syncPages h4{margin:0 0 4px}
+
+/* ---- review window: Repeat differences and Smart assign */
+dialog.rv { width: min(640px, 96vw); }
+dialog.rv .dlg-b { max-height: 68vh; overflow: auto; }
+.rv-opt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.rv-opt select { margin-left: 6px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line, #d0d7de); font: inherit; max-width: 100%; }
+.rv-opt small { color: var(--muted, #667); font-size: 12px; flex-basis: 100%; }
+.rv-sum { margin: 0 0 10px; }
+.rv-sec { border: 1px solid var(--line, #dde3ea); border-radius: 10px; margin: 8px 0; overflow: hidden; }
+.rv-sec > summary { cursor: pointer; padding: 9px 12px; background: var(--soft, #f4f7f9); font-size: 14px; list-style: none; }
+.rv-sec > summary::-webkit-details-marker { display: none; }
+.rv-sec > summary::before { content: '▸ '; color: var(--muted, #889); }
+.rv-sec[open] > summary::before { content: '▾ '; }
+.rv-sec.warn > summary { background: #fff6e0; }
+.rv-sec.bad > summary { background: #fdecec; }
+.rv-sec.new > summary { background: #e9f3ff; }
+.rv-note { margin: 6px 12px; font-size: 12.5px; color: var(--muted, #556); }
+.rv-tg { font-weight: 400; color: var(--muted, #667); font-size: 12px; margin-left: 4px; }
+.rv-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 7px 12px; border-top: 1px solid var(--line, #eef1f4); font-size: 14px; }
+.rv-row input { width: 18px; height: 18px; margin: 0; }
+.rv-dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa5b1; margin-left: 5px; }
+.rv-row.bad .rv-dot { background: #d64545; } .rv-row.new .rv-dot { background: #2f7de1; } .rv-row.warn .rv-dot { background: #e0a100; }
+.rv-n small { display: block; color: var(--muted, #667); font-size: 12px; }
+.rv-st { font-weight: 600; white-space: nowrap; text-align: right; }
+#rvMode button.on { background: var(--ink, #12212f); color: #fff; }
+.smartbtn { margin-right: 6px; } .smartbtn.wait { opacity: .6; }
+@media (max-width: 760px) { .smartbtn { font-size: 12px; padding: 5px 8px; } }
+.rv-opt[hidden], dialog.rv .ck[hidden] { display: none; }
+
+/* ---- notes for the next day: editor in the print window */
+fieldset.pnotes { border: 1px solid var(--line, #dde3ea); border-radius: 10px; padding: 8px 12px 10px; margin: 12px 0 0; }
+fieldset.pnotes legend { font-weight: 700; padding: 0 4px; }
+fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, #667); }
+.nt-row { display: grid; grid-template-columns: minmax(120px, 190px) 1fr 32px; gap: 6px; margin: 6px 0; }
+.nt-row select, .nt-row input { font: inherit; padding: 7px 8px; border: 1px solid var(--line, #cfd7df); border-radius: 8px; min-width: 0; }
+.nt-x { border: 0; background: none; font-size: 20px; color: var(--muted, #889); cursor: pointer; }
+.nt-f { display: flex; gap: 8px; margin-top: 4px; }
+@media (max-width: 520px) { .nt-row { grid-template-columns: 1fr 32px; } .nt-row .nt-t { grid-column: 1 / 2; } .nt-row .nt-x { grid-row: 1 / 3; grid-column: 2; align-self: center; } }
+
+/* ---- notes for the next day: on paper */
+.pnote{margin:6pt 0 4pt;border:1.4pt solid #0e2233;border-radius:6pt;padding:5pt 10pt 6pt;break-inside:avoid;background:#f6f9fb}
+.pnote h3{margin:0 0 3pt;font-size:10.5pt;letter-spacing:.04em;text-transform:uppercase;color:#0e2233}
+.pnote ul{list-style:none;margin:0;padding:0;columns:2;column-gap:18pt}
+.pnote li{display:flex;gap:6pt;align-items:baseline;font-size:10.5pt;line-height:1.35;margin:1.5pt 0;break-inside:avoid}
+.pnote .ni{flex:0 0 auto;width:14pt;text-align:center;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}
+.pnote li.ni0 .ni{color:#0c7a8c;font-weight:700}
+.pnote.pms-n{margin:0;flex:0 0 auto}
+.pnote.pms-n ul{columns:1}
+.pnote.pms-n li, .pnote.pms-n h3{font-size:1.15em}
