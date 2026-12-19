@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.2';
+  var KEY = 'crewAssigner.v1', VERSION = '3.3';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -1021,7 +1021,8 @@
        as:<date>:<service>:<id> where one person is placed (station name), per service
        hid:<date>:<id>          "hide – not crew"
        h:<date>:<service>       a finished day in the history
-       rmk:<person>             a remark                                                      */
+       rmk:<person>             a remark
+       nt:<date>:<service>      notes for the next day (printed on the sheets)                 */
   var SYNC = null, FUTURE_KEY = 'crewAssigner.syncFuture';
   /* ---- the board of one service in a compact form, for the crew page and the manager page */
   function snapshot(sv, forCrew) {
@@ -1083,6 +1084,7 @@
       o['h:' + (h.iso || h.date) + ':' + (h.sv || '')] = { v: v, t0: h.ts || 0 };
     });
     Object.keys(S.remarks || {}).forEach(function (k) { var r = S.remarks[k]; o['rmk:' + k] = { v: r, t0: r.at || 0 }; });
+    Object.keys(S.notes || {}).forEach(function (k) { if (/^\d{4}-\d\d-\d\d:/.test(k)) o['nt:' + k] = { v: S.notes[k], t0: S.notes[k].at || 0 }; });
     if (iso && S.entries.length) {
       /* what the manager page shows, kept up to date with every change */
       ['breakfast', 'lunch'].forEach(function (sv) { o['live:' + iso + ':' + sv] = { v: snapshot(sv, false), t0: S.savedAt || 0 }; });
@@ -1169,6 +1171,7 @@
       if (p[0] === 'pub') { if (v && p[1] >= (iso || '')) { S.pub = S.pub || {}; S.pub[p[1] + ':' + p[2]] = v; applied.push(k); } return; }
       if (k === 'cfg:crew') { if (v && v.code) { S.crewCode = { code: v.code, at: c.t }; applied.push(k); } return; }
       if (p[0] === 'live') return;    /* made from the board itself: nothing to take in */
+      if (p[0] === 'nt') { S.notes = S.notes || {}; var nk = k.slice(3); if (v) S.notes[nk] = v; else delete S.notes[nk]; applied.push(k); return; }
       if (p[0] === 'rmk') { S.remarks = S.remarks || {}; var pk = k.slice(4); if (v) S.remarks[pk] = v; else delete S.remarks[pk]; applied.push(k); return; }
     });
     function applyFutureItem(p, rest, v) { if (p[0] === 'as') applyAsItem(p[2], rest, v); else if (v) S.hidden[rest] = 1; }
@@ -1437,6 +1440,51 @@
   function nbHTML(s) {   /* '9:30 - 11:00 & 11:30 - 16:00': each range stays on one line */
     return String(s).split(/\s*&\s*/).map(function (x) { return '<span class="nw">' + esc(x) + '</span>'; }).join(' &amp; ');
   }
+  /* ---- notes for the next day: printed on the crew sheet and the floor map page */
+  var NOTE_SIGNS = [
+    ['', 'No sign'], ['⚠️', 'Important'], ['❗', 'Attention'], ['📢', 'Announcement'], ['ℹ️', 'Information'],
+    ['⏰', 'Time / clock change'], ['🚨', 'Drill'], ['⚓', 'Port day'], ['🌊', 'Sea day'], ['🚢', 'Embarkation / disembarkation'],
+    ['☀️', 'Weather'], ['🍽️', 'Menu'], ['🍷', 'Wine / beverage'], ['🥂', 'Gala / formal night'], ['👔', 'Uniform'],
+    ['👑', 'VIP'], ['🎉', 'Event / party'], ['🎂', 'Birthday / celebration'], ['👥', 'Group'], ['📋', 'Meeting / training'],
+    ['🧹', 'Cleaning'], ['🔧', 'Maintenance'], ['⭐', 'Special'], ['✅', 'Reminder']
+  ];
+  function noteKey(sv) { var m = S.meta || {}; return (m.iso || m.dateText || 'day') + ':' + (sv || S.ui.session); }
+  function noteOf(sv) { var n = (S.notes || {})[noteKey(sv)]; return n && n.lines ? n : { title: '', lines: [] }; }
+  function nextDayText() {
+    var iso = S.meta && S.meta.iso; if (!iso) return '';
+    var d = new Date(iso + 'T12:00:00'); if (isNaN(d)) return '';
+    d.setDate(d.getDate() + 1);
+    return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+  }
+  function noteTitle(n) { return (n.title || 'Tomorrow') + (nextDayText() && !n.title ? ' · ' + nextDayText() : ''); }
+  function noteLines(sv) { return noteOf(sv).lines.filter(function (l) { return (l.t || '').trim(); }); }
+  function noteRow(l) {
+    return '<div class="nt-row"><select class="nt-i" aria-label="Sign">' + NOTE_SIGNS.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === (l.i || '') ? ' selected' : '') + '>' + (s[0] ? s[0] + '  ' : '') + s[1] + '</option>'; }).join('') +
+      '</select><input class="nt-t" maxlength="140" placeholder="e.g. Clocks go back 1 hour tonight" value="' + esc(l.t || '') + '"><button type="button" class="nt-x" data-act="ntdel" title="Remove this line">×</button></div>';
+  }
+  function fillNotes() {
+    var n = noteOf();
+    $('#ntTitle').value = n.title || ''; $('#ntTitle').placeholder = 'Tomorrow' + (nextDayText() ? ' · ' + nextDayText() : '');
+    var lines = n.lines.length ? n.lines : [{ i: '', t: '' }];
+    $('#ntList').innerHTML = lines.map(noteRow).join('');
+  }
+  function readNotes() {
+    var lines = $$('#ntList .nt-row').map(function (r) { return { i: $('.nt-i', r).value, t: $('.nt-t', r).value.trim() }; }).filter(function (l) { return l.t; });
+    var title = $('#ntTitle').value.trim(), k = noteKey(), old = (S.notes || {})[k];
+    if (!lines.length && !title && !old) return;
+    if (old && JSON.stringify(old.lines) === JSON.stringify(lines) && (old.title || '') === title) return;
+    S.notes = S.notes || {};
+    S.notes[k] = { title: title, lines: lines, at: Date.now() };
+    /* only the notes of the last 14 days are kept */
+    var keys = Object.keys(S.notes).sort(); while (keys.length > 28) delete S.notes[keys.shift()];
+    save();
+  }
+  function notesHTML(sv, cls) {
+    var ls = noteLines(sv); if (!ls.length) return '';
+    return '<div class="' + cls + '"><h3>' + esc(noteTitle(noteOf(sv))) + '</h3><ul>' + ls.map(function (l) {
+      return '<li' + (l.i ? '' : ' class="ni0"') + '><span class="ni">' + (l.i || '•') + '</span><span>' + esc(l.t) + '</span></li>';
+    }).join('') + '</ul></div>';
+  }
   function printDefaults() {
     var p = S.ui.print || {};
     var one = S.ui.sel && S.ui.sel.length === 1 && BM[S.ui.sel[0]] ? BM[S.ui.sel[0]].title : '';
@@ -1446,6 +1494,7 @@
     var d = printDefaults();
     $('#prHead').value = d.head;
     $('#prIdx').checked = d.idx; $('#prEmpty').checked = d.skipEmpty; $('#prUn').checked = d.un; if ($('#prMap')) { $('#prMap').checked = d.map; $('#prMapRow').hidden = !window.FloorMap; }
+    fillNotes();
     $('#dlgPrint').showModal();
   }
   function buildCrewSheet(o) {
@@ -1486,6 +1535,7 @@
     });
     h += shown ? '<div class="pcols">' + body + '</div>' : '<p class="emp" style="font-size:11pt">Nobody has been placed yet.</p>';
     var un = ents.filter(function (e) { return !isPlaced(e); });
+    h += notesHTML(S.ui.session, 'pnote');
     if (o.un && un.length) h += '<div class="pun"><b>Not assigned yet (' + un.length + ') · see your supervisor:</b> ' + un.map(function (e) { return esc(e.name); }).join(' · ') + '</div>';
     h += foot + '</div>';
 
@@ -1501,7 +1551,7 @@
         zs += '<div class="pmz k-' + k + (/^st\d+$/.test(k) ? ' big' : (/^line(port|stb)$/.test(k) ? ' mid' : '')) + (es.length ? '' : ' vac') + (z.box ? ' curved' : '') + '" style="' + FloorMap.pct(z.box || z) + '"><b>' + esc(s.name) + '</b>' +
           (es.length ? es.map(function (e) { return '<span class="pn">' + esc(e.name) + (remarkOf(e) ? ' <small class="prm">' + esc(remarkOf(e)) + '</small>' : '') + '</span>'; }).join('') : '<em>Not staffed</em>') + '</div>';
       });
-      var side = rest.map(function (r) {
+      var side = notesHTML(S.ui.session, 'pnote pms-n') + rest.map(function (r) {
         return '<div class="pms"><b>' + esc(r.s.name) + '<i>' + r.es.length + '</i></b>' + (r.es.length ? r.es.map(function (e) { return '<span>' + esc(e.name) + '</span>'; }).join('') : '<em>Not staffed</em>') + '</div>';
       }).join('');
       var unl = ents.filter(function (e) { return !isPlaced(e); });
@@ -1744,6 +1794,9 @@
       else if (act === 'restoreown') { restoreOwn(); }
       else if (act === 'noown') { delete S.offerOwn; save(); renderBoard(); }
       else if (act === 'repeatlast') { openRepeat(lastDay()); }
+      else if (act === 'ntadd') { var nl = $('#ntList'); if (nl.children.length < 8) { nl.insertAdjacentHTML('beforeend', noteRow({ i: '', t: '' })); $('.nt-t', nl.lastElementChild).focus(); } else toast('Up to 8 lines fit on the printout.'); }
+      else if (act === 'ntdel') { var row = actEl.closest('.nt-row'), nl2 = $('#ntList'); if (nl2.children.length > 1) row.remove(); else { $('.nt-t', row).value = ''; $('.nt-i', row).value = ''; } }
+      else if (act === 'ntclear') { $('#ntTitle').value = ''; $('#ntList').innerHTML = noteRow({ i: '', t: '' }); }
       else if (act === 'smart') { $('#expMenu').classList.remove('open'); openSmart(); }
       else if (act === 'rvgo') { applyReview(); }
       else if (act === 'rvmode') { S.ui.smartMode = actEl.getAttribute('data-mode'); save(); openSmart(S.ui.smartMode); }
@@ -1852,6 +1905,7 @@
     applyDay(otherDays()[+r.value], $('#daysKeep').checked);
   });
   $('#dlgPrint').addEventListener('close', function () {
+    readNotes();
     if ($('#dlgPrint').returnValue !== 'print') return;
     var o = { head: $('#prHead').value.trim() || 'Crew Assignments', idx: $('#prIdx').checked, skipEmpty: $('#prEmpty').checked, un: $('#prUn').checked, map: !!($('#prMap') && $('#prMap').checked) };
     S.ui.print = o; save(); printBoard(o);

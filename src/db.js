@@ -43,6 +43,9 @@
       if (!out.assigns) out.assigns = { breakfast: {}, lunch: {} };
     }
     out.history = Object.keys(hist).map(function (k) { return hist[k]; }).sort(function (a, b) { return (b.iso || '').localeCompare(a.iso || '') || (b.ts || 0) - (a.ts || 0); });
+    /* notes for the next day: the newer of each is kept */
+    var notes = {}; [local.notes || {}, file.notes || {}].forEach(function (n) { Object.keys(n).forEach(function (k) { if (!notes[k] || (n[k].at || 0) > (notes[k].at || 0)) notes[k] = n[k]; }); });
+    out.notes = notes;
     out.ui = local.ui || out.ui;              /* screen settings stay as they are on this device */
     if (out.ui && newer.ui) out.ui.session = newer.ui.session || out.ui.session;
     return out;
