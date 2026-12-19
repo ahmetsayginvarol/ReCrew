@@ -581,6 +581,27 @@ dialog.rv .dlg-b { max-height: 68vh; overflow: auto; }
 .smartbtn { margin-right: 6px; } .smartbtn.wait { opacity: .6; }
 @media (max-width: 760px) { .smartbtn { font-size: 12px; padding: 5px 8px; } }
 .rv-opt[hidden], dialog.rv .ck[hidden] { display: none; }
+
+/* ---- notes for the next day: editor in the print window */
+fieldset.pnotes { border: 1px solid var(--line, #dde3ea); border-radius: 10px; padding: 8px 12px 10px; margin: 12px 0 0; }
+fieldset.pnotes legend { font-weight: 700; padding: 0 4px; }
+fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, #667); }
+.nt-row { display: grid; grid-template-columns: minmax(120px, 190px) 1fr 32px; gap: 6px; margin: 6px 0; }
+.nt-row select, .nt-row input { font: inherit; padding: 7px 8px; border: 1px solid var(--line, #cfd7df); border-radius: 8px; min-width: 0; }
+.nt-x { border: 0; background: none; font-size: 20px; color: var(--muted, #889); cursor: pointer; }
+.nt-f { display: flex; gap: 8px; margin-top: 4px; }
+@media (max-width: 520px) { .nt-row { grid-template-columns: 1fr 32px; } .nt-row .nt-t { grid-column: 1 / 2; } .nt-row .nt-x { grid-row: 1 / 3; grid-column: 2; align-self: center; } }
+
+/* ---- notes for the next day: on paper */
+.pnote{margin:6pt 0 4pt;border:1.4pt solid #0e2233;border-radius:6pt;padding:5pt 10pt 6pt;break-inside:avoid;background:#f6f9fb}
+.pnote h3{margin:0 0 3pt;font-size:10.5pt;letter-spacing:.04em;text-transform:uppercase;color:#0e2233}
+.pnote ul{list-style:none;margin:0;padding:0;columns:2;column-gap:18pt}
+.pnote li{display:flex;gap:6pt;align-items:baseline;font-size:10.5pt;line-height:1.35;margin:1.5pt 0;break-inside:avoid}
+.pnote .ni{flex:0 0 auto;width:14pt;text-align:center;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}
+.pnote li.ni0 .ni{color:#0c7a8c;font-weight:700}
+.pnote.pms-n{margin:0;flex:0 0 auto}
+.pnote.pms-n ul{columns:1}
+.pnote.pms-n li, .pnote.pms-n h3{font-size:1.15em}
 </style>
 </head>
 <body>
@@ -693,6 +714,13 @@ dialog.rv .dlg-b { max-height: 68vh; overflow: auto; }
       <label class="ck"><input type="checkbox" id="prEmpty"> Leave out empty stations</label>
       <label class="ck"><input type="checkbox" id="prUn"> List crew not placed yet</label>
       <label class="ck" id="prMapRow"><input type="checkbox" id="prMap"> Add a floor map page (names drawn on the room)</label>
+      <fieldset class="pnotes">
+        <legend>Notes for the next day</legend>
+        <p class="hint">Printed in a box on the crew sheet and the floor map. Leave empty to print nothing.</p>
+        <label>Box title<input id="ntTitle" maxlength="40" autocomplete="off"></label>
+        <div id="ntList"></div>
+        <div class="nt-f"><button type="button" class="btn sm" data-act="ntadd">+ Add a line</button><button type="button" class="btn sm ghost" data-act="ntclear">Clear</button></div>
+      </fieldset>
     </div>
     <div class="dlg-f"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="print" id="prGo">Print / Save PDF</button></div>
   </form>
@@ -1235,6 +1263,9 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       if (!out.assigns) out.assigns = { breakfast: {}, lunch: {} };
     }
     out.history = Object.keys(hist).map(function (k) { return hist[k]; }).sort(function (a, b) { return (b.iso || '').localeCompare(a.iso || '') || (b.ts || 0) - (a.ts || 0); });
+    /* notes for the next day: the newer of each is kept */
+    var notes = {}; [local.notes || {}, file.notes || {}].forEach(function (n) { Object.keys(n).forEach(function (k) { if (!notes[k] || (n[k].at || 0) > (notes[k].at || 0)) notes[k] = n[k]; }); });
+    out.notes = notes;
     out.ui = local.ui || out.ui;              /* screen settings stay as they are on this device */
     if (out.ui && newer.ui) out.ui.session = newer.ui.session || out.ui.session;
     return out;
@@ -2211,7 +2242,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.2';
+  var KEY = 'crewAssigner.v1', VERSION = '3.3';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -3229,7 +3260,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
        as:<date>:<service>:<id> where one person is placed (station name), per service
        hid:<date>:<id>          "hide – not crew"
        h:<date>:<service>       a finished day in the history
-       rmk:<person>             a remark                                                      */
+       rmk:<person>             a remark
+       nt:<date>:<service>      notes for the next day (printed on the sheets)                 */
   var SYNC = null, FUTURE_KEY = 'crewAssigner.syncFuture';
   /* ---- the board of one service in a compact form, for the crew page and the manager page */
   function snapshot(sv, forCrew) {
@@ -3291,6 +3323,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       o['h:' + (h.iso || h.date) + ':' + (h.sv || '')] = { v: v, t0: h.ts || 0 };
     });
     Object.keys(S.remarks || {}).forEach(function (k) { var r = S.remarks[k]; o['rmk:' + k] = { v: r, t0: r.at || 0 }; });
+    Object.keys(S.notes || {}).forEach(function (k) { if (/^\d{4}-\d\d-\d\d:/.test(k)) o['nt:' + k] = { v: S.notes[k], t0: S.notes[k].at || 0 }; });
     if (iso && S.entries.length) {
       /* what the manager page shows, kept up to date with every change */
       ['breakfast', 'lunch'].forEach(function (sv) { o['live:' + iso + ':' + sv] = { v: snapshot(sv, false), t0: S.savedAt || 0 }; });
@@ -3377,6 +3410,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       if (p[0] === 'pub') { if (v && p[1] >= (iso || '')) { S.pub = S.pub || {}; S.pub[p[1] + ':' + p[2]] = v; applied.push(k); } return; }
       if (k === 'cfg:crew') { if (v && v.code) { S.crewCode = { code: v.code, at: c.t }; applied.push(k); } return; }
       if (p[0] === 'live') return;    /* made from the board itself: nothing to take in */
+      if (p[0] === 'nt') { S.notes = S.notes || {}; var nk = k.slice(3); if (v) S.notes[nk] = v; else delete S.notes[nk]; applied.push(k); return; }
       if (p[0] === 'rmk') { S.remarks = S.remarks || {}; var pk = k.slice(4); if (v) S.remarks[pk] = v; else delete S.remarks[pk]; applied.push(k); return; }
     });
     function applyFutureItem(p, rest, v) { if (p[0] === 'as') applyAsItem(p[2], rest, v); else if (v) S.hidden[rest] = 1; }
@@ -3645,6 +3679,51 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function nbHTML(s) {   /* '9:30 - 11:00 & 11:30 - 16:00': each range stays on one line */
     return String(s).split(/\s*&\s*/).map(function (x) { return '<span class="nw">' + esc(x) + '</span>'; }).join(' &amp; ');
   }
+  /* ---- notes for the next day: printed on the crew sheet and the floor map page */
+  var NOTE_SIGNS = [
+    ['', 'No sign'], ['⚠️', 'Important'], ['❗', 'Attention'], ['📢', 'Announcement'], ['ℹ️', 'Information'],
+    ['⏰', 'Time / clock change'], ['🚨', 'Drill'], ['⚓', 'Port day'], ['🌊', 'Sea day'], ['🚢', 'Embarkation / disembarkation'],
+    ['☀️', 'Weather'], ['🍽️', 'Menu'], ['🍷', 'Wine / beverage'], ['🥂', 'Gala / formal night'], ['👔', 'Uniform'],
+    ['👑', 'VIP'], ['🎉', 'Event / party'], ['🎂', 'Birthday / celebration'], ['👥', 'Group'], ['📋', 'Meeting / training'],
+    ['🧹', 'Cleaning'], ['🔧', 'Maintenance'], ['⭐', 'Special'], ['✅', 'Reminder']
+  ];
+  function noteKey(sv) { var m = S.meta || {}; return (m.iso || m.dateText || 'day') + ':' + (sv || S.ui.session); }
+  function noteOf(sv) { var n = (S.notes || {})[noteKey(sv)]; return n && n.lines ? n : { title: '', lines: [] }; }
+  function nextDayText() {
+    var iso = S.meta && S.meta.iso; if (!iso) return '';
+    var d = new Date(iso + 'T12:00:00'); if (isNaN(d)) return '';
+    d.setDate(d.getDate() + 1);
+    return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+  }
+  function noteTitle(n) { return (n.title || 'Tomorrow') + (nextDayText() && !n.title ? ' · ' + nextDayText() : ''); }
+  function noteLines(sv) { return noteOf(sv).lines.filter(function (l) { return (l.t || '').trim(); }); }
+  function noteRow(l) {
+    return '<div class="nt-row"><select class="nt-i" aria-label="Sign">' + NOTE_SIGNS.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === (l.i || '') ? ' selected' : '') + '>' + (s[0] ? s[0] + '  ' : '') + s[1] + '</option>'; }).join('') +
+      '</select><input class="nt-t" maxlength="140" placeholder="e.g. Clocks go back 1 hour tonight" value="' + esc(l.t || '') + '"><button type="button" class="nt-x" data-act="ntdel" title="Remove this line">×</button></div>';
+  }
+  function fillNotes() {
+    var n = noteOf();
+    $('#ntTitle').value = n.title || ''; $('#ntTitle').placeholder = 'Tomorrow' + (nextDayText() ? ' · ' + nextDayText() : '');
+    var lines = n.lines.length ? n.lines : [{ i: '', t: '' }];
+    $('#ntList').innerHTML = lines.map(noteRow).join('');
+  }
+  function readNotes() {
+    var lines = $$('#ntList .nt-row').map(function (r) { return { i: $('.nt-i', r).value, t: $('.nt-t', r).value.trim() }; }).filter(function (l) { return l.t; });
+    var title = $('#ntTitle').value.trim(), k = noteKey(), old = (S.notes || {})[k];
+    if (!lines.length && !title && !old) return;
+    if (old && JSON.stringify(old.lines) === JSON.stringify(lines) && (old.title || '') === title) return;
+    S.notes = S.notes || {};
+    S.notes[k] = { title: title, lines: lines, at: Date.now() };
+    /* only the notes of the last 14 days are kept */
+    var keys = Object.keys(S.notes).sort(); while (keys.length > 28) delete S.notes[keys.shift()];
+    save();
+  }
+  function notesHTML(sv, cls) {
+    var ls = noteLines(sv); if (!ls.length) return '';
+    return '<div class="' + cls + '"><h3>' + esc(noteTitle(noteOf(sv))) + '</h3><ul>' + ls.map(function (l) {
+      return '<li' + (l.i ? '' : ' class="ni0"') + '><span class="ni">' + (l.i || '•') + '</span><span>' + esc(l.t) + '</span></li>';
+    }).join('') + '</ul></div>';
+  }
   function printDefaults() {
     var p = S.ui.print || {};
     var one = S.ui.sel && S.ui.sel.length === 1 && BM[S.ui.sel[0]] ? BM[S.ui.sel[0]].title : '';
@@ -3654,6 +3733,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var d = printDefaults();
     $('#prHead').value = d.head;
     $('#prIdx').checked = d.idx; $('#prEmpty').checked = d.skipEmpty; $('#prUn').checked = d.un; if ($('#prMap')) { $('#prMap').checked = d.map; $('#prMapRow').hidden = !window.FloorMap; }
+    fillNotes();
     $('#dlgPrint').showModal();
   }
   function buildCrewSheet(o) {
@@ -3694,6 +3774,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     });
     h += shown ? '<div class="pcols">' + body + '</div>' : '<p class="emp" style="font-size:11pt">Nobody has been placed yet.</p>';
     var un = ents.filter(function (e) { return !isPlaced(e); });
+    h += notesHTML(S.ui.session, 'pnote');
     if (o.un && un.length) h += '<div class="pun"><b>Not assigned yet (' + un.length + ') · see your supervisor:</b> ' + un.map(function (e) { return esc(e.name); }).join(' · ') + '</div>';
     h += foot + '</div>';
 
@@ -3709,7 +3790,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         zs += '<div class="pmz k-' + k + (/^st\d+$/.test(k) ? ' big' : (/^line(port|stb)$/.test(k) ? ' mid' : '')) + (es.length ? '' : ' vac') + (z.box ? ' curved' : '') + '" style="' + FloorMap.pct(z.box || z) + '"><b>' + esc(s.name) + '</b>' +
           (es.length ? es.map(function (e) { return '<span class="pn">' + esc(e.name) + (remarkOf(e) ? ' <small class="prm">' + esc(remarkOf(e)) + '</small>' : '') + '</span>'; }).join('') : '<em>Not staffed</em>') + '</div>';
       });
-      var side = rest.map(function (r) {
+      var side = notesHTML(S.ui.session, 'pnote pms-n') + rest.map(function (r) {
         return '<div class="pms"><b>' + esc(r.s.name) + '<i>' + r.es.length + '</i></b>' + (r.es.length ? r.es.map(function (e) { return '<span>' + esc(e.name) + '</span>'; }).join('') : '<em>Not staffed</em>') + '</div>';
       }).join('');
       var unl = ents.filter(function (e) { return !isPlaced(e); });
@@ -3952,6 +4033,9 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       else if (act === 'restoreown') { restoreOwn(); }
       else if (act === 'noown') { delete S.offerOwn; save(); renderBoard(); }
       else if (act === 'repeatlast') { openRepeat(lastDay()); }
+      else if (act === 'ntadd') { var nl = $('#ntList'); if (nl.children.length < 8) { nl.insertAdjacentHTML('beforeend', noteRow({ i: '', t: '' })); $('.nt-t', nl.lastElementChild).focus(); } else toast('Up to 8 lines fit on the printout.'); }
+      else if (act === 'ntdel') { var row = actEl.closest('.nt-row'), nl2 = $('#ntList'); if (nl2.children.length > 1) row.remove(); else { $('.nt-t', row).value = ''; $('.nt-i', row).value = ''; } }
+      else if (act === 'ntclear') { $('#ntTitle').value = ''; $('#ntList').innerHTML = noteRow({ i: '', t: '' }); }
       else if (act === 'smart') { $('#expMenu').classList.remove('open'); openSmart(); }
       else if (act === 'rvgo') { applyReview(); }
       else if (act === 'rvmode') { S.ui.smartMode = actEl.getAttribute('data-mode'); save(); openSmart(S.ui.smartMode); }
@@ -4060,6 +4144,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     applyDay(otherDays()[+r.value], $('#daysKeep').checked);
   });
   $('#dlgPrint').addEventListener('close', function () {
+    readNotes();
     if ($('#dlgPrint').returnValue !== 'print') return;
     var o = { head: $('#prHead').value.trim() || 'Crew Assignments', idx: $('#prIdx').checked, skipEmpty: $('#prEmpty').checked, un: $('#prUn').checked, map: !!($('#prMap') && $('#prMap').checked) };
     S.ui.print = o; save(); printBoard(o);
