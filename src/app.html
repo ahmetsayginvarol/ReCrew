@@ -163,6 +163,19 @@
     <div class="dlg-f"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn" value="alt" id="dateAlt" formnovalidate hidden></button><button class="btn primary" value="use" id="dateUse">Use this date</button></div>
   </form>
 </dialog>
+<dialog id="dlgReview" class="rv">
+  <form method="dialog">
+    <div class="dlg-h" id="rvTitle">Repeat</div>
+    <div class="dlg-b">
+      <div id="rvDayRow" class="rv-opt"><label>Compare with <select id="rvDay"></select></label></div>
+      <div id="rvModeRow" class="rv-opt" hidden><div class="vseg" id="rvMode"><button type="button" data-act="rvmode" data-mode="best">Best fit</button><button type="button" data-act="rvmode" data-mode="rotate">Rotate</button></div><small>Best fit: where each person usually works. Rotate: somewhere they know, but not where they were last time.</small></div>
+      <div id="rvBody"></div>
+      <label class="ck" id="rvKeepRow"><input type="checkbox" id="rvKeep" checked> Keep crew I have already placed today</label>
+      <label class="ck" id="rvSmartRow" hidden><input type="checkbox" id="rvSmart"> Smart-assign the rest (new people, and stations that lose someone)</label>
+    </div>
+    <div class="dlg-f"><button class="btn" value="cancel" formnovalidate>Cancel</button><button type="button" class="btn primary" data-act="rvgo" id="rvGo">Place</button></div>
+  </form>
+</dialog>
 <dialog id="dlgDays">
   <form method="dialog">
     <div class="dlg-h">Repeat a previous day</div>

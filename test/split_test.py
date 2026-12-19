@@ -39,8 +39,8 @@ with sync_playwright() as p:
     pg.evaluate("()=>{const d=window.__crew.state.history[0]; }")
     pg.locator('[data-act=days]').first.evaluate("e=>e.click()") if pg.locator('[data-act=days]').count() else None
     pg.wait_for_timeout(200)
-    if pg.evaluate("document.getElementById('dlgDays').open"):
-        pg.locator('#dlgDays button.primary').first.click(); pg.wait_for_timeout(300)
+    if pg.evaluate("document.getElementById('dlgReview').open"):
+        pg.click('#rvGo'); pg.wait_for_timeout(300)
     a,b2=card('ST 1').locator('.chip').count(), card('ST 2').locator('.chip').count()
     ok('Repeat of an old day shares ST 1-2 crew over ST 1 and ST 2 (%d/%d)'%(a,b2), a==2 and b2==2)
     pg.locator('[data-act=view][data-v=map]').first.click(); pg.wait_for_timeout(200)

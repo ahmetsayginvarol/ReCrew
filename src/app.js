@@ -515,6 +515,7 @@
     var multi = Object.keys(bks).length > 1;
     var view = S.ui.view === 'map' && window.FloorMap ? 'map' : 'cards';
     var html = '<div id="dbNote"></div><div class="board-h"><h2>' + esc(svcLabel()) + ' stations</h2>' +
+      (S.entries.length ? (function () { var d = smartData(S.ui.session).days, ok = d >= SMART_MIN_DAYS; return '<button class="btn sm smartbtn' + (ok ? '' : ' wait') + '" data-act="smart" title="' + (ok ? 'Suggest stations for the crew not placed yet, from their work history' : 'Learns from your history: needs ' + SMART_MIN_DAYS + ' earlier ' + svcs(S.ui.session, 2) + ', ' + d + ' so far') + '">✨ Smart assign' + (ok ? '' : ' · ' + d + '/' + SMART_MIN_DAYS) + '</button>'; })() : '') +
       '<div class="vseg" role="group" aria-label="View"><button data-act="view" data-v="cards" class="' + (view === 'cards' ? 'on' : '') + '">Cards</button><button data-act="view" data-v="map" class="' + (view === 'map' ? 'on' : '') + '">Map</button></div><div id="fitHint" class="fit-hint"></div><div class="prog"><span><b>' + placed + '</b> placed · <b>' + (ents.length - placed) + '</b> left' + (startedGroups() ? ' in the groups you started' : '') + '</span><div class="bar"><i style="width:' + pct + '%"></i></div></div></div>';
     if (S.placeholder) html += '<div class="note"><span>These are <b>placeholder stations</b>. Replace them with your own list (and map sections) when you are ready.</span><button class="link" data-act="stations">Edit stations</button></div>';
     var own = S.entries.length && !placed && S.offerOwn && S.meta && S.offerOwn === S.meta.dateText ? ownDays() : [];
@@ -638,7 +639,15 @@
   function fitFromSelection() { showFit(selected.size === 1 ? Array.from(selected)[0] : null); }
   var crewSel = null, crewSv = null;
   function openCrew(k) {
-    crewSel = k || crewSel; crewSv = crewSv || S.ui.session; $('#crewQ').value = ''; renderCrew(); $('#dlgCrew').showModal();
+    crewSel = k || crewSel; crewSv = crewSv || S.ui.session;
+    /* opened for one person: show their record even if it is all in the other service */
+    if (k && crewSv !== 'all' && !crewStats(k, crewSv) && crewStats(k)) crewSv = 'all';
+    $('#crewQ').value = ''; renderCrew();
+    if (!$('#dlgCrew').open) $('#dlgCrew').showModal();
+    setTimeout(function () {
+      var row = $('#crewList .on'); if (row) row.scrollIntoView({ block: 'nearest' });
+      if (k && innerWidth <= 760) { var d = $('#crewDetail'); if (d) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    }, 30);
   }
   function renderCrew() {
     var q = ($('#crewQ').value || '').trim().toLowerCase(), H = hist(), fsv = crewSv === 'all' ? null : crewSv;
@@ -656,7 +665,7 @@
     var sel = rows.filter(function (r) { return r.k === crewSel; })[0], h = '';
     if (sel && sel.cs) {
       var cs = sel.cs, max = cs.stations[0].n;
-      h = '<h3>' + esc(cs.name) + '</h3><p class="sub">' + cs.total + ' ' + (fsv ? svcLabel(fsv).toLowerCase() + (cs.total > 1 ? 's' : '') : 'service' + (cs.total > 1 ? 's' : '')) + ' on record</p>' +
+      h = '<h3>' + esc(cs.name) + '</h3><p class="sub">' + cs.total + ' ' + (fsv ? svcLabel(fsv).toLowerCase() + (cs.total > 1 ? (fsv === 'lunch' ? 'es' : 's') : '') : 'service' + (cs.total > 1 ? 's' : '')) + ' on record</p>' +
         '<table class="ht"><thead><tr><th>Station</th><th>Times</th>' + (fsv ? '' : '<th>Bfast</th><th>Lunch</th>') + '<th>Last</th></tr></thead><tbody>' +
         cs.stations.map(function (s) { return '<tr><td>' + esc(s.st) + (s.z ? ' <small>' + esc(s.z) + '</small>' : '') + '</td><td><span class="hbar"><i style="width:' + Math.round(s.n * 100 / max) + '%"></i></span>' + s.n + '</td>' + (fsv ? '' : '<td>' + (s.b || '') + '</td><td>' + (s.l || '') + '</td>') + '<td>' + esc(shortDate(s.last)) + '</td></tr>'; }).join('') +
         '</tbody></table><h4>Recent</h4><ul class="hr">' + cs.recent.map(function (r) { return '<li><span>' + esc(shortDate(r.date)) + (r.sv ? ' · ' + svcLabel(r.sv) : '') + '</span><b>' + esc(r.st) + '</b></li>'; }).join('') + '</ul>';
@@ -690,6 +699,230 @@
     var o = otherDays(), iso = S.meta && S.meta.iso;
     var before = iso ? o.filter(function (h) { return h.iso && h.iso < iso; }) : [];
     return before[0] || o[0] || null;
+  }
+  /* ---- Repeat, step 1: work out what repeating a day would do, without changing anything */
+  function findStationLike(it, taken) {
+    var c = sessStations().filter(function (s) { return s.name.toLowerCase() === String(it.st).toLowerCase(); });
+    var hit = c.filter(function (s) { return s.zone === it.z; })[0] || c[0] || null;
+    if (hit) return hit;
+    /* a day saved when ST 1-2 was one station: share its crew over ST 1 and ST 2 */
+    var m = /^st\s*(\d)\s*-\s*(\d)$/i.exec(String(it.st).trim()); if (!m) return null;
+    var parts = sessStations().filter(function (s) { var n = s.name.replace(/\s+/g, ' ').trim().toLowerCase(); return n === 'st ' + m[1] || n === 'st ' + m[2]; });
+    if (!parts.length) return null;
+    var cnt = function (s) { return (taken[s.id] || 0); };
+    return parts.reduce(function (a, b) { return cnt(b) < cnt(a) ? b : a; });
+  }
+  function planRepeat(h) {
+    index(); buildDup();
+    var plan = { h: h, same: [], shift: [], noStation: [], fresh: [], gone: [], already: 0 };
+    var groups = {}; h.items.forEach(function (it) { (groups[it.k] = groups[it.k] || []).push({ it: it, used: false }); });
+    var todayCount = {}, todayKeys = {};
+    S.entries.forEach(function (e) { todayKeys[pkey(e.name)] = 1; if (!S.hidden[e.id] && inSession(e)) todayCount[pkey(e.name)] = (todayCount[pkey(e.name)] || 0) + 1; });
+    var taken = {}; Object.keys(S.assign).forEach(function (id) { taken[S.assign[id]] = (taken[S.assign[id]] || 0) + 1; });
+    var seenKey = {};
+    S.entries.forEach(function (e) {
+      if (e.lead || S.hidden[e.id] || !inSession(e)) return;
+      if (isPlaced(e)) { plan.already++; var g0 = groups[pkey(e.name)]; if (g0) g0.forEach(function (x) { x.used = true; }); return; }
+      var k = pkey(e.name), g = groups[k];
+      if (!g) { var nk = nearKey(k, Object.keys(groups).filter(function (q) { return !todayKeys[q]; })); g = nk && groups[nk]; }
+      if (!g) { if (!seenKey[k]) plan.fresh.push({ e: e }); seenKey[k] = 1; return; }
+      var sh = shiftOf(e), free = g.filter(function (x) { return !x.used; });
+      var pick = free.filter(function (x) { return x.it.sh === sh; })[0], kind = 'same';
+      if (!pick && todayCount[k] === 1 && free.length) { pick = free[0]; kind = pick.it.sh && sh && pick.it.sh !== sh ? 'shift' : 'same'; }
+      if (!pick) { if (!seenKey[k] && !g.some(function (x) { return x.used; })) plan.fresh.push({ e: e }); seenKey[k] = 1; return; }
+      pick.used = true; seenKey[k] = 1;
+      var st = findStationLike(pick.it, taken);
+      if (!st) { plan.noStation.push({ e: e, it: pick.it }); return; }
+      taken[st.id] = (taken[st.id] || 0) + 1;
+      plan[kind].push({ e: e, st: st, it: pick.it, was: pick.it.sh, now: sh });
+    });
+    Object.keys(groups).forEach(function (k) { groups[k].forEach(function (x) { if (!x.used && !todayKeys[k]) plan.gone.push(x.it); }); });
+    /* each station: that day's count, today after repeating, the number set */
+    var before = {}; h.items.forEach(function (it) { before[it.st] = (before[it.st] || 0) + 1; });
+    plan.stations = sessStations().map(function (s) {
+      var now = taken[s.id] || 0;
+      return { s: s, was: before[s.name] || 0, now: now };
+    }).filter(function (x) { return x.was !== x.now || (x.s.req && !x.now) || (x.s.cap && x.now < x.s.cap && x.was); });
+    return plan;
+  }
+  /* ---- Smart assign: puts the crew who are not placed yet where they fit best, learned from the history */
+  var SMART_MIN_DAYS = 5;
+  function svcs(sv, n) { var w = SVC[sv].toLowerCase(); return n === 1 ? w : w + (/(ch|sh|s|x)$/.test(w) ? 'es' : 's'); }
+  function smartData(sv) {
+    var d = S.meta && S.meta.dateText, days = (S.history || []).filter(function (h) { return h.date !== d && (!h.sv || h.sv === sv) && h.items.length; });
+    days = days.slice().sort(function (a, b) { return (b.iso || '').localeCompare(a.iso || ''); }).slice(0, 60);
+    var person = {}, station = {};
+    days.forEach(function (h, di) {
+      var cnt = {};
+      h.items.forEach(function (it) {
+        var p = person[it.k] = person[it.k] || { total: 0, at: {}, last: {} };
+        p.total++; p.at[it.st] = (p.at[it.st] || 0) + 1; if (!(it.st in p.last)) p.last[it.st] = di;
+        cnt[it.st] = (cnt[it.st] || 0) + 1;
+      });
+      Object.keys(cnt).forEach(function (st) { var s = station[st] = station[st] || { days: 0, sum: 0, people: {} }; s.days++; s.sum += cnt[st]; });
+      h.items.forEach(function (it) { var s = station[it.st]; s.people[it.k] = (s.people[it.k] || 0) + 1; });
+    });
+    Object.keys(station).forEach(function (st) {
+      var s = station[st], counts = Object.keys(s.people).map(function (k) { return s.people[k]; }).sort(function (a, b) { return b - a; });
+      s.avg = s.sum / Math.max(1, days.length);
+      /* a specialist station: most of its shifts are done by a few regulars (Omelette, Coffee Brew…) */
+      var tot = counts.reduce(function (a, b) { return a + b; }, 0), top = counts.slice(0, Math.max(2, Math.ceil(s.avg * 1.5))).reduce(function (a, b) { return a + b; }, 0);
+      s.special = days.length >= SMART_MIN_DAYS && tot >= 6 && top / tot >= 0.75;
+    });
+    /* if nearly every station looks that way, the team simply doesn't rotate: then none is a specialist */
+    var sk = Object.keys(station), sp = sk.filter(function (st) { return station[st].special; });
+    if (sp.length > Math.max(2, sk.length * 0.35)) sp.forEach(function (st) { station[st].special = false; });
+    return { days: days.length, person: person, station: station };
+  }
+  function smartPlan(mode) {
+    index(); buildDup();
+    var sv = S.ui.session, D = smartData(sv), plan = { mode: mode, days: D.days, picks: [], left: [] };
+    var stations = sessStations(), cur = {};
+    stations.forEach(function (s) { cur[s.id] = S.entries.filter(function (e) { return S.assign[e.id] === s.id; }); });
+    var target = {};
+    stations.forEach(function (s) { var h = D.station[s.name]; target[s.id] = s.cap || (h ? Math.max(1, Math.round(h.avg)) : (s.req ? 1 : 0)); });
+    var seen = {}, pool = S.entries.filter(function (e) {
+      if (e.lead || S.hidden[e.id] || !inSession(e) || isPlaced(e)) return false;
+      var k = pkey(e.name); if (seen[k]) return false; seen[k] = 1; return true;
+    });
+    function need(s) { return target[s.id] - cur[s.id].length; }
+    /* time covered: how much of this station's time with fewer than its number this person would fill */
+    function gapFill(e, s) {
+      var r = rangesOf(e); if (!r.length) return 0;
+      var mine = cur[s.id].map(function (x) { return rangesOf(x); }), gain = 0, t0 = SVC_WIN[sv][0], t1 = SVC_WIN[sv][1];
+      for (var t = t0; t < t1; t += 15) {
+        var mid = t + 7, on = r.some(function (x) { return mid >= x[0] && mid < x[1]; });
+        if (!on) continue;
+        var n = mine.filter(function (rr) { return !rr.length || rr.some(function (x) { return mid >= x[0] && mid < x[1]; }); }).length;
+        if (n < target[s.id]) gain += 15;
+      }
+      return gain;
+    }
+    function score(e, s) {
+      var p = D.person[pkey(e.name)] || { total: 0, at: {}, last: {} }, st = D.station[s.name], times = p.at[s.name] || 0, why = [];
+      if (st && st.special && !times) return null;              /* regulars only on specialist stations */
+      var sc = 0, share = p.total ? times / p.total : 0;
+      if (mode === 'rotate') {
+        sc += times ? 30 : 10;                                    /* knows the station a little */
+        var lst = p.last[s.name], mine = Object.keys(p.last).map(function (x) { return p.last[x]; }), latest = mine.length ? Math.min.apply(null, mine) : -1;
+        if (lst === latest) sc -= 60;                             /* where they worked last time: move them on */
+        else if (lst != null && lst <= latest + 2) sc -= 25;
+        if (times) why.push('worked here ' + times + '×' + (p.last[s.name] > 1 ? ', not recently' : ''));
+        else why.push('new station for them (rotation)');
+      } else {
+        sc += share * 100 + Math.min(times, 10) * 3;
+        if (p.last[s.name] === 0) sc += 15;
+        if (times) why.push(times === p.total ? 'always here (' + times + ' ' + svcs(sv, times) + ')' : 'here ' + times + ' of their ' + p.total + ' ' + svcs(sv, p.total));
+        else if (p.total) why.push('usually elsewhere: no better place left');
+        else why.push('no history yet');
+      }
+      var g = gapFill(e, s);
+      if (g) { sc += Math.min(g, 240) / 6; }
+      if (s.req && !cur[s.id].length) { sc += 40; why.push('must-staff station'); }
+      if (!rangesOf(e).length) sc -= 5;
+      return { sc: sc, why: why.join(' · ') };
+    }
+    var guard = 0;
+    while (pool.length && guard++ < 1000) {
+      var open = stations.filter(function (s) { return need(s) > 0; });
+      if (!open.length) break;
+      var best = null;
+      pool.forEach(function (e) {
+        open.forEach(function (s) {
+          var r = score(e, s); if (!r) return;
+          var pri = (s.req && !cur[s.id].length ? 1000 : 0) + need(s) * 4;
+          var v = r.sc + pri;
+          if (!best || v > best.v) best = { e: e, s: s, v: v, why: r.why };
+        });
+      });
+      if (!best) break;
+      plan.picks.push({ e: best.e, st: best.s, why: best.why });
+      cur[best.s.id].push(best.e);
+      pool.splice(pool.indexOf(best.e), 1);
+    }
+    plan.left = pool;
+    plan.short = stations.filter(function (s) { return need(s) > 0; }).map(function (s) { return { s: s, n: cur[s.id].length, t: target[s.id] }; });
+    plan.target = target;
+    return plan;
+  }
+
+  /* ---- the review window shared by Repeat and Smart assign */
+  var review = null;
+  function rowHTML(id, name, right, sub, checked, cls) {
+    return '<label class="rv-row ' + (cls || '') + '">' + (id ? '<input type="checkbox" data-rv="' + esc(id) + '"' + (checked ? ' checked' : '') + '>' : '<span class="rv-dot"></span>') +
+      '<span class="rv-n"><b>' + esc(name) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span class="rv-st">' + esc(right || '') + '</span></label>';
+  }
+  function section(title, cls, rows, open, note) {
+    if (!rows.length) return '';
+    return '<details class="rv-sec ' + cls + '"' + (open ? ' open' : '') + '><summary><b>' + rows.length + '</b> ' + title + '</summary>' + (note ? '<p class="rv-note">' + note + '</p>' : '') + rows.join('') + '</details>';
+  }
+  function openRepeat(h) {
+    var days = otherDays(); if (!h) h = lastDay();
+    if (!h) { toast('No earlier ' + svcLabel().toLowerCase() + ' saved yet. Days are saved automatically as you assign.'); return; }
+    var p = planRepeat(h);
+    review = { kind: 'repeat', plan: p };
+    $('#rvTitle').textContent = 'Repeat ' + svcLabel(h.sv) + ' of ' + h.date;
+    $('#rvDay').innerHTML = days.map(function (x, i) { return '<option value="' + i + '"' + (x === h ? ' selected' : '') + '>' + esc(x.date) + (x.sea ? ' · ' + esc(x.sea) : '') + ' · ' + x.items.length + ' crew</option>'; }).join('');
+    $('#rvDayRow').hidden = days.length < 2;
+    var smart = smartData(S.ui.session).days >= SMART_MIN_DAYS;
+    var h1 = '<p class="rv-sum">Today\'s schedule compared with <b>' + esc(h.date) + '</b>: ' + (p.same.length + p.shift.length) + ' can go back to the same station' + (p.already ? ', ' + p.already + ' already placed today (kept)' : '') + '.</p>';
+    h1 += section('same people, same place', 'ok', p.same.map(function (x) { return rowHTML(x.e.id, x.e.name, x.st.name, x.now, true); }), false);
+    h1 += section('on a different shift today', 'warn', p.shift.map(function (x) { return rowHTML(x.e.id, x.e.name, x.st.name, 'was ' + (x.was || '?') + ' → now ' + (x.now || '?'), true, 'warn'); }), true, 'Same station as before, but their hours changed. Untick anyone who should go elsewhere.');
+    h1 += section('not on today\'s schedule', 'bad', p.gone.map(function (it) { return rowHTML('', it.n, it.st, 'was ' + (it.sh || 'on duty'), false, 'bad'); }), true, 'Their stations lose them. See the station changes below.');
+    h1 += section('not placed on that day (new or unplaced)', 'new', p.fresh.map(function (x) { return rowHTML('', x.e.name, 'to place', shiftOf(x.e), false, 'new'); }), true, smart ? 'Tick <b>Smart-assign the rest</b> below to place them too.' : 'They stay in the list for you to place.');
+    h1 += section('station no longer on the list', 'bad', p.noStation.map(function (x) { return rowHTML('', x.e.name, x.it.st, 'stays in the list', false, 'bad'); }), true);
+    h1 += section('station changes', 'st', p.stations.map(function (x) {
+      var flag = x.s.req && !x.now ? 'must-staff, empty' : (x.now < x.was ? 'short ' + (x.was - x.now) : (x.now > x.was ? '+' + (x.now - x.was) : ''));
+      return rowHTML('', x.s.name, x.was + ' → ' + x.now, flag, false, x.now < x.was || (x.s.req && !x.now) ? 'bad' : '');
+    }), true);
+    $('#rvBody').innerHTML = h1;
+    $('#rvSmartRow').hidden = !(smart && (p.fresh.length || p.gone.length));
+    $('#rvSmart').checked = false;
+    $('#rvKeepRow').hidden = false;
+    $('#rvModeRow').hidden = true;
+    countReview();
+    if (!$('#dlgReview').open) $('#dlgReview').showModal();
+  }
+  function openSmart(mode) {
+    var sv = S.ui.session, D = smartData(sv);
+    if (D.days < SMART_MIN_DAYS) { toast('Smart assign learns from your history: it needs ' + SMART_MIN_DAYS + ' earlier ' + svcs(sv, 2) + ', there ' + (D.days === 1 ? 'is 1' : 'are ' + D.days) + ' so far.'); return; }
+    mode = mode || (S.ui.smartMode || 'best');
+    var p = smartPlan(mode);
+    review = { kind: 'smart', plan: p };
+    $('#rvTitle').textContent = 'Smart assign · ' + svcLabel();
+    $('#rvDayRow').hidden = true; $('#rvSmartRow').hidden = true; $('#rvKeepRow').hidden = true; $('#rvModeRow').hidden = false;
+    $$('#rvMode button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === mode); });
+    var by = {}; p.picks.forEach(function (x) { (by[x.st.name] = by[x.st.name] || []).push(x); });
+    var h1 = '<p class="rv-sum">Learned from <b>' + p.days + '</b> earlier ' + svcs(sv, p.days) + '. ' + p.picks.length + ' suggested placements' + (p.left.length ? '; ' + p.left.length + ' left in the list because every station already has its usual number' : '') + '. Untick any you don\'t want.</p>';
+    h1 += sessStations().filter(function (s) { return by[s.name]; }).map(function (s) {
+      return section(esc(s.name) + ' <span class="rv-tg">' + (S.entries.filter(function (e) { return S.assign[e.id] === s.id; }).length + by[s.name].length) + ' / ' + p.target[s.id] + '</span>', 'ok', by[s.name].map(function (x) { return rowHTML(x.e.id, x.e.name, x.st.name, x.why, true); }), true);
+    }).join('');
+    h1 += section('stations still short', 'bad', p.short.map(function (x) { return rowHTML('', x.s.name, x.n + ' / ' + x.t, x.s.req ? 'must-staff' : 'nobody suitable left', false, 'bad'); }), true);
+    h1 += section('not placed', 'new', p.left.map(function (e) { return rowHTML('', e.name, 'stays in the list', shiftOf(e), false, 'new'); }), false);
+    $('#rvBody').innerHTML = h1 || '<p class="rv-sum">Nothing to suggest: everyone on duty is already placed.</p>';
+    countReview();
+    if (!$('#dlgReview').open) $('#dlgReview').showModal();
+  }
+  function countReview() {
+    var n = $$('#rvBody input[data-rv]:checked').length + ($('#rvSmart').checked && !$('#rvSmartRow').hidden ? 1 : 0);
+    $('#rvGo').textContent = review && review.kind === 'smart' ? 'Place ' + $$('#rvBody input[data-rv]:checked').length + ' crew' : 'Place ' + $$('#rvBody input[data-rv]:checked').length + ' crew' + ($('#rvSmart').checked && !$('#rvSmartRow').hidden ? ' + smart-assign the rest' : '');
+    $('#rvGo').disabled = !n;
+  }
+  function applyReview() {
+    if (!review) return;
+    var on = {}; $$('#rvBody input[data-rv]:checked').forEach(function (c) { on[c.getAttribute('data-rv')] = 1; });
+    snap();
+    var n = 0, p = review.plan;
+    if (review.kind === 'repeat') {
+      if (!$('#rvKeep').checked) setAssign({});
+      p.same.concat(p.shift).forEach(function (x) { if (on[x.e.id]) { S.assign[x.e.id] = x.st.id; n++; } });
+    } else p.picks.forEach(function (x) { if (on[x.e.id]) { S.assign[x.e.id] = x.st.id; n++; } });
+    var also = review.kind === 'repeat' && $('#rvSmart').checked && !$('#rvSmartRow').hidden;
+    commit();
+    $('#dlgReview').close();
+    if (also) { var sp = smartPlan(S.ui.smartMode || 'best'); snap(); sp.picks.forEach(function (x) { S.assign[x.e.id] = x.st.id; }); commit(); n += sp.picks.length; }
+    toast((review.kind === 'repeat' ? 'Repeated ' + p.h.date + ': ' : 'Smart assign: ') + n + ' placed.', 'Undo', undo);
+    review = null;
   }
   function applyDay(h, keepToday, quiet) {
     if (!h) return null;
@@ -1510,8 +1743,11 @@
       else if (act === 'crewpick') { crewSel = actEl.getAttribute('data-k'); renderCrew(); }
       else if (act === 'restoreown') { restoreOwn(); }
       else if (act === 'noown') { delete S.offerOwn; save(); renderBoard(); }
-      else if (act === 'repeatlast') { applyDay(lastDay(), true); }
-      else if (act === 'days') { $('#expMenu').classList.remove('open'); openDays(); }
+      else if (act === 'repeatlast') { openRepeat(lastDay()); }
+      else if (act === 'smart') { $('#expMenu').classList.remove('open'); openSmart(); }
+      else if (act === 'rvgo') { applyReview(); }
+      else if (act === 'rvmode') { S.ui.smartMode = actEl.getAttribute('data-mode'); save(); openSmart(S.ui.smartMode); }
+      else if (act === 'days') { $('#expMenu').classList.remove('open'); openRepeat(); }
       else if (act === 'help') { $('#expMenu').classList.remove('open'); $('#dlgHelp').showModal(); }
       else if (act === 'info') { $('#expMenu').classList.remove('open'); showInfo(); }
       else if (act === 'clear') { $('#expMenu').classList.remove('open'); if (Object.keys(S.assign).length && window.confirm('Remove every assignment?')) { snap(); setAssign({}); commit(); toast('Cleared', 'Undo', undo); } }
@@ -1607,6 +1843,9 @@
     else if (v === 'alt') loadParsed(P.res, P.fileName, { iso: P.fileIso });
     else toast('Schedule not loaded.');
   });
+  $('#rvDay').addEventListener('change', function () { openRepeat(otherDays()[+this.value]); });
+  $('#rvBody').addEventListener('change', countReview);
+  $('#rvSmart').addEventListener('change', countReview);
   $('#dlgDays').addEventListener('close', function () {
     if ($('#dlgDays').returnValue !== 'apply') return;
     var r = $('#daysList input:checked'); if (!r) return;
@@ -1640,5 +1879,5 @@
   /* a new working session (app opened again after a few hours): ask which service */
   if (S.entries.length && (!S.ui.askedAt || Date.now() - S.ui.askedAt > 3 * 3600 * 1000)) askSession();
   window.__sync = function () { return SYNC; };
-  window.__crew = { pick: function (words) { var k = S.blocks.filter(function (b) { return words.some(function (w) { return b.title.indexOf(w) >= 0; }); }).map(function (b) { return b.key; }); S.ui.sel = k.length ? k : null; selected.clear(); save(); renderAll(); return k.length; }, get state() { return S; }, handleFile: handleFile, sheet: function (o) { $('#printSheet').innerHTML = buildCrewSheet(Object.assign(printDefaults(), o || {})); fitPages(); } };
+  window.__crew = { pkey: function (n) { return pkey(n); }, pick: function (words) { var k = S.blocks.filter(function (b) { return words.some(function (w) { return b.title.indexOf(w) >= 0; }); }).map(function (b) { return b.key; }); S.ui.sel = k.length ? k : null; selected.clear(); save(); renderAll(); return k.length; }, get state() { return S; }, handleFile: handleFile, sheet: function (o) { $('#printSheet').innerHTML = buildCrewSheet(Object.assign(printDefaults(), o || {})); fitPages(); } };
 })();

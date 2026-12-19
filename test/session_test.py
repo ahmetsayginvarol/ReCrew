@@ -34,7 +34,7 @@ with sync_playwright() as p:
     # next day: repeat lunch only gives lunch people
     pg.set_input_files('#fileIn','/tmp/pdfin/day2.xlsx'); pg.wait_for_timeout(500); pg.click('#dlgSession [data-ses=lunch]')
     ok('repeat banner names Lunch', 'Lunch of' in pg.inner_text('.note.repeat'))
-    pg.click('[data-act=repeatlast]'); ok('lunch repeat places 1', pg.locator('.st .chip').count()==1)
-    pg.click('#sesSwitch [data-ses=breakfast]'); pg.click('[data-act=repeatlast]'); ok('breakfast repeat places its own 1', pg.locator('.st .chip').count()==1)
+    pg.click('[data-act=repeatlast]'); pg.click('#rvGo'); ok('lunch repeat places 1', pg.locator('.st .chip').count()==1)
+    pg.click('#sesSwitch [data-ses=breakfast]'); pg.click('[data-act=repeatlast]'); pg.click('#rvGo'); ok('breakfast repeat places its own 1', pg.locator('.st .chip').count()==1)
     ok('no JS errors', not errs); print(errs[:3]); b.close()
 print(sum(res),'/',len(res))

@@ -37,7 +37,7 @@ with sync_playwright() as p:
     ok('history came in', len(q.evaluate('window.__crew.state.history'))>=1)
     load(q,D2); s=st(q); print(s)
     ok('today loaded empty, Repeat offered', s['assigned']==0 and s['repeat']==1)
-    q.click('[data-act=repeatlast]'); q.wait_for_timeout(300); s=st(q); print(s)
+    q.click('[data-act=repeatlast]'); q.click('#rvGo'); q.wait_for_timeout(300); s=st(q); print(s)
     ok('Repeat places crew on click', s['assigned']>0 and s['poolPlacedSame']==0)
     # today open, then connect file -> today's board unchanged
     c3=b.new_context(viewport={'width':1366,'height':768}); c3.add_init_script(MOCK); r=c3.new_page(); r.goto(URL); r.wait_for_timeout(300)
