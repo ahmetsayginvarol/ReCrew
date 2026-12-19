@@ -591,6 +591,7 @@ fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, 
 .pnote li{display:flex;gap:6pt;align-items:baseline;font-size:10.5pt;line-height:1.35;margin:1.5pt 0;break-inside:avoid}
 .pnote .ni{flex:0 0 auto;width:14pt;text-align:center;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}
 .pnote li.ni0 .ni{color:#0c7a8c;font-weight:700}
-.pnote.pms-n{margin:0;flex:0 0 auto}
-.pnote.pms-n ul{columns:1}
-.pnote.pms-n li, .pnote.pms-n h3{font-size:1.15em}
+.pnote.pm-n{margin:4mm 0 0}
+.pnote.pm-n li{font-size:11.5pt}
+.pnote.pm-n h3{font-size:11pt}
+.pnote.pm-n.c3 ul{columns:3}

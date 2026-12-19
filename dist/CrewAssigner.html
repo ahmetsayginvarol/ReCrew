@@ -599,9 +599,10 @@ fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, 
 .pnote li{display:flex;gap:6pt;align-items:baseline;font-size:10.5pt;line-height:1.35;margin:1.5pt 0;break-inside:avoid}
 .pnote .ni{flex:0 0 auto;width:14pt;text-align:center;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif}
 .pnote li.ni0 .ni{color:#0c7a8c;font-weight:700}
-.pnote.pms-n{margin:0;flex:0 0 auto}
-.pnote.pms-n ul{columns:1}
-.pnote.pms-n li, .pnote.pms-n h3{font-size:1.15em}
+.pnote.pm-n{margin:4mm 0 0}
+.pnote.pm-n li{font-size:11.5pt}
+.pnote.pm-n h3{font-size:11pt}
+.pnote.pm-n.c3 ul{columns:3}
 </style>
 </head>
 <body>
@@ -2242,7 +2243,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.3';
+  var KEY = 'crewAssigner.v1', VERSION = '3.3.1';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -3790,13 +3791,14 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         zs += '<div class="pmz k-' + k + (/^st\d+$/.test(k) ? ' big' : (/^line(port|stb)$/.test(k) ? ' mid' : '')) + (es.length ? '' : ' vac') + (z.box ? ' curved' : '') + '" style="' + FloorMap.pct(z.box || z) + '"><b>' + esc(s.name) + '</b>' +
           (es.length ? es.map(function (e) { return '<span class="pn">' + esc(e.name) + (remarkOf(e) ? ' <small class="prm">' + esc(remarkOf(e)) + '</small>' : '') + '</span>'; }).join('') : '<em>Not staffed</em>') + '</div>';
       });
-      var side = notesHTML(S.ui.session, 'pnote pms-n') + rest.map(function (r) {
+      var side = rest.map(function (r) {
         return '<div class="pms"><b>' + esc(r.s.name) + '<i>' + r.es.length + '</i></b>' + (r.es.length ? r.es.map(function (e) { return '<span>' + esc(e.name) + '</span>'; }).join('') : '<em>Not staffed</em>') + '</div>';
       }).join('');
       var unl = ents.filter(function (e) { return !isPlaced(e); });
       if (o.un && unl.length) side += '<div class="pms un"><b>Not assigned yet<i>' + unl.length + '</i></b>' + unl.map(function (e) { return '<span>' + esc(e.name) + '</span>'; }).join('') + '</div>';
       h += '<div class="pp pm">' + header('Floor map · ' + svcLabel(), o.head, placed.length, 'crew placed') +
-        '<div class="pmw"><div class="pmap">' + FloorMap.svg(cst) + zs + '</div>' + (side ? '<div class="pside">' + side + '</div>' : '') + '</div>' + foot + '</div>';
+        '<div class="pmw"><div class="pmap">' + FloorMap.svg(cst) + zs + '</div>' + (side ? '<div class="pside">' + side + '</div>' : '') + '</div>' +
+        notesHTML(S.ui.session, 'pnote pm-n' + (noteLines(S.ui.session).length > 4 ? ' c3' : '')) + foot + '</div>';
     }
 
     /* page 2: manager check-off, everyone on duty for this service, grouped by shift */
@@ -3849,7 +3851,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var mm = probe.getBoundingClientRect().height / 100; probe.remove();
     var maxH = 205 * mm;   /* page height incl. its own margins (A4 210mm, Letter 216mm) */
     function fits(pg) { return pg.getBoundingClientRect().height <= maxH; }
-    $$('.pp.pm', el).forEach(fitMapPage);
+    $$('.pp.pm', el).forEach(function (pg) {
+      /* the notes sit under the map: if the page gets too tall, the map is drawn a little smaller */
+      var map = $('.pmap', pg), w = 212;
+      map.style.width = map.style.flexBasis = '';
+      fitMapPage(pg);
+      while (!fits(pg) && w > 150) { w -= 4; map.style.width = map.style.flexBasis = w + 'mm'; fitMapPage(pg); }
+    });
     $$('.pp', el).forEach(function (pg) {
       if (pg.classList.contains('pm')) return;
       var p1 = pg.classList.contains('p1'), colsList = p1 ? [4, 5, 6, 7, 8] : [1, 2, 3];

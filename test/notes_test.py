@@ -30,7 +30,7 @@ with sync_playwright() as p:
     print("    printed:", pg.evaluate("window.__printed")); ok("print ran", (pg.evaluate("window.__printed") or 0) >= 1)
     sheet = pg.inner_text('#printSheet')
     ok('crew sheet has the notes', pg.locator('#printSheet .pp.p1 .pnote li').count() == 4)
-    ok('floor map has the notes', pg.locator('#printSheet .pp.pm .pnote li').count() == 4)
+    ok('floor map has the notes under the map', pg.locator('#printSheet .pp.pm > .pnote.pm-n li').count() == 4 and pg.locator('#printSheet .pside .pnote').count() == 0)
     ok('title defaults to Tomorrow + date', 'TOMORROW' in sheet.upper())
     print('   ', pg.inner_text('#printSheet .pp.p1 .pnote h3'))
     # kept: reopen shows the lines again
@@ -46,7 +46,7 @@ with sync_playwright() as p:
     pgs = pg.locator('#printSheet .pp')
     for i in range(min(pgs.count(), 2)):
         pgs.nth(i).screenshot(path=f'test/shots/NT_page{i+1}.png')
-        h = pgs.nth(i).bounding_box()['height']; print('    page', i + 1, 'height px', round(h))
+        h = pgs.nth(i).bounding_box()['height']; print('    page', i + 1, 'height px', round(h), 'mm', round(h/3.7795))
     # clear removes them from the printout
     pg.emulate_media(media='screen'); pg.set_viewport_size({'width': 1366, 'height': 900})
     open_print(); pg.click('[data-act=ntclear]'); pg.click('#prGo'); pg.wait_for_timeout(500)
