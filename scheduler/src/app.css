@@ -47,6 +47,8 @@ input,select,textarea{font:inherit;color:inherit}
 #issues{border-left:1px solid var(--line)}
 .sidehead{padding:10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2}
 .sidehead input[type=search]{width:100%;height:36px;border:1px solid var(--line);border-radius:7px;padding:0 10px}
+.sidehead select{width:100%;height:34px;border:1px solid var(--line);border-radius:7px;padding:0 8px;margin-top:8px;background:#fff}
+.sidehead select.on{border-color:var(--accent,#0c7a8c);background:#eef7f9;font-weight:600}
 .chk{display:flex;align-items:center;gap:6px;margin-top:8px;color:var(--muted);font-size:13px}
 .hint{color:var(--muted);font-size:12px;padding:8px 12px;margin:0}
 .crewlist{flex:1}
@@ -290,3 +292,4 @@ tr.lgoff td{opacity:.45}
 .lgpick{display:flex;flex-direction:column;gap:3px;font-size:13px;flex:none}
 #lgForm .list > div > span{min-width:240px}
 #lgForm .list select{max-width:340px;flex:none}
+.linkbtn{border:0;background:none;color:var(--accent,#0c7a8c);text-decoration:underline;cursor:pointer;padding:0;font:inherit}

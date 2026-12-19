@@ -333,6 +333,8 @@
     var sq = ui.search.toLowerCase().trim();
     var skillsOf = function (p) { return (p.skills || []).map(function (k) { return M.skillName(S, k); }).filter(Boolean); };
     var list = M.crewList(S).filter(function (p) { return !q || N.key(p.name).indexOf(q) >= 0 || p.name.toLowerCase().indexOf(sq) >= 0 || (sq.length > 2 && skillsOf(p).some(function (n) { return n.toLowerCase().indexOf(sq) >= 0; })); });
+    var pos = renderPosFilter();
+    if (pos) list = list.filter(function (p) { return posOf(p) === pos; });
     if (ui.onlyFree) list = list.filter(function (p) { return !on[p.id]; });
     list.sort(function (a, b) { return (crewStatus(a).ok ? 0 : 1) - (crewStatus(b).ok ? 0 : 1) || a.name.localeCompare(b.name); });
     $('#crewList').innerHTML = list.length ? list.map(function (p) {
@@ -340,8 +342,27 @@
       return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '') + (skillsOf(p).length ? '\nSkills: ' + skillsOf(p).join(', ') : '')) + '">' +
         '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 ? '<div class="pos">' + esc(p.position || '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
         (on[p.id] ? '<span class="tag ok">on</span>' : '') + (st.tag ? '<span class="tag ' + (st.ok ? 'warn' : 'bad') + '">' + esc(st.tag) + '</span>' : '') + '</div>';
-    }).join('') : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches.' : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
+    }).join('') : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
     renderPickBar();
+  }
+
+  /* the position filter above the crew list: every position on the crew, with how many hold it */
+  var NOPOS = '~none';
+  function posOf(p) { return String(p.position || '').trim() || NOPOS; }
+  function renderPosFilter() {
+    var el = $('#posFilter'), cur = S.settings.listPos || '', n = {};
+    M.crewList(S).forEach(function (p) { var k = posOf(p); n[k] = (n[k] || 0) + 1; });
+    if (cur && !n[cur]) n[cur] = 0;   /* kept when nobody holds it today, so the choice is not lost */
+    var keys = Object.keys(n).filter(function (k) { return k !== NOPOS; }).sort(function (a, b) { return a.localeCompare(b); });
+    if (n[NOPOS] !== undefined) keys.push(NOPOS);
+    if (el) {
+      el.innerHTML = '<option value="">All positions (' + M.crewList(S).length + ')</option>' + keys.map(function (k) {
+        return '<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(k === NOPOS ? 'No position' : k) + ' (' + n[k] + ')</option>';
+      }).join('');
+      el.hidden = keys.length < 2 && !cur;
+      el.classList.toggle('on', !!cur);
+    }
+    return cur;
   }
 
   /* ---- picking several people: Ctrl-click (or "Pick several"), Shift-click for a run; then a duty, a place,
@@ -1240,6 +1261,7 @@
     if (act === 'pdf') return doPdf();
     if (act === 'excel') return doExcel();
     if (act === 'makeday') return makeDay();
+    if (act === 'allpos') { S.settings.listPos = ''; save(); renderCrewList(); return; }
     if (act === 'importsched') { $('#fileSched').value = ''; $('#fileSched').click(); return; }
     if (act === 'importmaster') { $('#fileMaster').value = ''; $('#fileMaster').click(); return; }
     if (act === 'backup') return backup();
@@ -1331,6 +1353,7 @@
   function onChange(e) {
     var t = e.target;
     if (t.id === 'dayPick') { if (T.isIso(t.value)) { ui.iso = t.value; render(); } return; }
+    if (t.id === 'posFilter') { S.settings.listPos = t.value; save(); renderCrewList(); return; }
     if (t.id === 'onlyFree') { ui.onlyFree = t.checked; renderCrewList(); return; }
     if (t.id === 'pickMulti') { ui.multi = t.checked; if (!t.checked && ui.picks.length < 2) clearPicks(); renderCrewList(); return; }
     if (t.id === 'pickDuty') { if (t.value) assignPicked(t.value); return; }

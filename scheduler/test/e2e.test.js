@@ -514,4 +514,30 @@ test('old schedules: a planned day is kept unless replaced; a duty left out stay
   assert.ok(S.days['2026-12-06'].assigns.length >= 40);
 });
 
+test('crew list: filter by position, remembered after a reload', async () => {
+  await page.click('[data-tab="board"]');
+  await page.uncheck('#onlyFree');
+  const opts = await page.locator('#posFilter option').allInnerTexts();
+  assert.match(opts[0], /^All positions \(\d+\)$/);
+  assert.ok(opts.some(o => /^Head Waiter \(\d+\)$/.test(o)), opts.join(' | '));
+  const all = await page.locator('#crewList .crew').count();
+  await page.selectOption('#posFilter', 'Head Waiter');
+  const S = await state();
+  const heads = Object.values(S.crew).filter(p => p.active !== false && p.position === 'Head Waiter').length;
+  assert.strictEqual(await page.locator('#crewList .crew').count(), heads);
+  assert.ok(heads > 0 && heads < all);
+  assert.strictEqual(S.settings.listPos, 'Head Waiter');
+  await page.screenshot({ path: path.join(SHOTS, 'posfilter.png') });
+  await page.fill('#crewSearch', 'zzzz');
+  await page.locator('#crewList [data-act="allpos"]').click();
+  assert.strictEqual(await page.locator('#posFilter').inputValue(), '');
+  await page.fill('#crewSearch', '');
+  await page.selectOption('#posFilter', 'Head Waiter');
+  await page.waitForTimeout(600);   /* saving waits a moment for more changes */
+  await page.reload(); await page.waitForFunction(() => window.__rs && window.__rs()); await notNow();
+  assert.strictEqual(await page.locator('#posFilter').inputValue(), 'Head Waiter');
+  await page.selectOption('#posFilter', '');
+  await page.check('#onlyFree');
+});
+
 test('no script errors', () => { assert.deepStrictEqual(errors, []); });

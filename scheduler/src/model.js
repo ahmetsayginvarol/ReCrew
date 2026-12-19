@@ -112,6 +112,7 @@
       dinner: { on: true, from: 16 * 60 + 40, to: 23 * 60 },
       view: { from: 5 * 60, to: 23 * 60 + 30 },
       snap: 15,
+      listPos: '',
       sheets: { MDR: 'MAIN DINING ROOM', WFM: 'W.F.M / HORIZON COURT' }
     };
   }
