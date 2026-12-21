@@ -603,6 +603,19 @@ fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, 
 .pnote.pm-n li{font-size:11.5pt}
 .pnote.pm-n h3{font-size:11pt}
 .pnote.pm-n.c3 ul{columns:3}
+
+/* ---- emergency drill */
+.drillbtn { margin-right: 6px; } .drillbtn.has { border-color: #c0392b; color: #b03a2e; font-weight: 700; }
+.drillbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fdecea; border: 1.5px solid #d9534f; color: #7a1f17; border-radius: 10px; padding: 9px 12px; margin: 0 0 10px; }
+.drillbar span { flex: 1 1 260px; }
+body.drill #board .board-h h2 { color: #b03a2e; }
+body.drill #side { box-shadow: inset 3px 0 0 #d9534f; }
+.dr-warn { color: #b03a2e; font-weight: 600; }
+#drTime { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line, #cfd7df); margin-left: 6px; }
+.pp.pdrill .ph { border-bottom-color: #c0392b; }
+.pp.pdrill .ph-k, .pp.pdrill h1 { color: #b03a2e; }
+#dlgDrill .rv-opt { justify-content: space-between; }
+#dlgDrill .dr-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -715,6 +728,7 @@ fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, 
       <label class="ck"><input type="checkbox" id="prEmpty"> Leave out empty stations</label>
       <label class="ck"><input type="checkbox" id="prUn"> List crew not placed yet</label>
       <label class="ck" id="prMapRow"><input type="checkbox" id="prMap"> Add a floor map page (names drawn on the room)</label>
+      <label class="ck" id="prDrillRow" hidden><input type="checkbox" id="prDrill"> Add the drill floor map (<span id="prDrillT"></span>, crew staying at work)</label>
       <fieldset class="pnotes">
         <legend>Notes for the next day</legend>
         <p class="hint">Printed in a box on the crew sheet and the floor map. Leave empty to print nothing.</p>
@@ -765,6 +779,17 @@ fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, 
       <label>Date<input type="date" id="dateIn"></label>
     </div>
     <div class="dlg-f"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn" value="alt" id="dateAlt" formnovalidate hidden></button><button class="btn primary" value="use" id="dateUse">Use this date</button></div>
+  </form>
+</dialog>
+<dialog id="dlgDrill" class="rv">
+  <form method="dialog">
+    <div class="dlg-h">🚨 Emergency drill · <span id="drSv"></span></div>
+    <div class="dlg-b">
+      <div class="rv-opt"><button type="button" class="btn primary" data-act="drfile">📄 Load exemption list…</button><span class="dr-t">Drill time <input type="time" id="drTime" value="09:30"></span>
+        <input type="file" id="drFile" accept=".pdf,.xls,.xlsx,.csv" hidden></div>
+      <div id="drBody"></div>
+    </div>
+    <div class="dlg-f"><button type="button" class="btn ghost" data-act="drdel" id="drDel" hidden>Delete drill</button><span style="flex:1"></span><button class="btn" value="cancel" formnovalidate>Cancel</button><button type="button" class="btn primary" data-act="drgo" id="drGo">Assign for the drill</button></div>
   </form>
 </dialog>
 <dialog id="dlgReview" class="rv">
@@ -2243,7 +2268,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.3.1';
+  var KEY = 'crewAssigner.v1', VERSION = '3.4';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -2312,7 +2337,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   }
   var CREDIT = '© All rights reserved · Created by Ahmet Saygin VAROL';
   function sessStations() { return S.stations.filter(function (s) { return !s.sv || s.sv === S.ui.session; }); }
-  function setAssign(m) { S.assign = m; S.assigns[S.ui.session] = m; }
+  function setAssign(m) { S.assign = m; if (DRILL) DRILL.assign = m; else S.assigns[S.ui.session] = m; }
+  var DRILL = null;   /* the drill of this day and service while its board is open */
   function svcLabel(k) { return SVC[k || S.ui.session] || ''; }
   /* "1:30" with no AM/PM in a dining schedule is 13:30: hours 1-4 written without a leading zero are afternoon.
      "05:30", "5:30" and anything with AM/PM keep their meaning. */
@@ -2438,6 +2464,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   }
   function inSession(e, k) {
     k = k || S.ui.session;
+    if (DRILL && k === S.ui.session && !DRILL.ex[pkey(e.name)]) return false;   /* drill board: only the crew staying */
     var key = e.id + '|' + k;
     if (!(key in sessCache) && e.manual && e.sv) sessCache[key] = e.sv === k;
     if (!(key in sessCache)) { var b = BM[e.blockKey]; var s = sessionsOfText(dayText(e.hours || (b ? [b.title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ') : ''), S.meta && S.meta.dayKind)); sessCache[key] = !!s[k]; }
@@ -2754,12 +2781,14 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var bks = {}; ents.forEach(function (e) { if (stationOf(e)) bks[e.blockKey] = 1; });
     var multi = Object.keys(bks).length > 1;
     var view = S.ui.view === 'map' && window.FloorMap ? 'map' : 'cards';
-    var html = '<div id="dbNote"></div><div class="board-h"><h2>' + esc(svcLabel()) + ' stations</h2>' +
-      (S.entries.length ? (function () { var d = smartData(S.ui.session).days, ok = d >= SMART_MIN_DAYS; return '<button class="btn sm smartbtn' + (ok ? '' : ' wait') + '" data-act="smart" title="' + (ok ? 'Suggest stations for the crew not placed yet, from their work history' : 'Learns from your history: needs ' + SMART_MIN_DAYS + ' earlier ' + svcs(S.ui.session, 2) + ', ' + d + ' so far') + '">✨ Smart assign' + (ok ? '' : ' · ' + d + '/' + SMART_MIN_DAYS) + '</button>'; })() : '') +
+    var dr = drillOf();
+    var html = drillBanner() + '<div id="dbNote"></div><div class="board-h"><h2>' + esc(svcLabel()) + (DRILL ? ' · drill' : '') + ' stations</h2>' +
+      (S.entries.length && !DRILL ? '<button class="btn sm drillbtn' + (dr ? ' has' : '') + '" data-act="drill" title="' + (dr ? 'Open the drill board (' + esc(dr.time) + ')' : 'Load the drill exemption list and assign the crew who stay at work') + '">🚨 Drill' + (dr ? ' ' + esc(dr.time) : '') + '</button>' : '') +
+      (S.entries.length && !DRILL ? (function () { var d = smartData(S.ui.session).days, ok = d >= SMART_MIN_DAYS; return '<button class="btn sm smartbtn' + (ok ? '' : ' wait') + '" data-act="smart" title="' + (ok ? 'Suggest stations for the crew not placed yet, from their work history' : 'Learns from your history: needs ' + SMART_MIN_DAYS + ' earlier ' + svcs(S.ui.session, 2) + ', ' + d + ' so far') + '">✨ Smart assign' + (ok ? '' : ' · ' + d + '/' + SMART_MIN_DAYS) + '</button>'; })() : '') +
       '<div class="vseg" role="group" aria-label="View"><button data-act="view" data-v="cards" class="' + (view === 'cards' ? 'on' : '') + '">Cards</button><button data-act="view" data-v="map" class="' + (view === 'map' ? 'on' : '') + '">Map</button></div><div id="fitHint" class="fit-hint"></div><div class="prog"><span><b>' + placed + '</b> placed · <b>' + (ents.length - placed) + '</b> left' + (startedGroups() ? ' in the groups you started' : '') + '</span><div class="bar"><i style="width:' + pct + '%"></i></div></div></div>';
     if (S.placeholder) html += '<div class="note"><span>These are <b>placeholder stations</b>. Replace them with your own list (and map sections) when you are ready.</span><button class="link" data-act="stations">Edit stations</button></div>';
-    var own = S.entries.length && !placed && S.offerOwn && S.meta && S.offerOwn === S.meta.dateText ? ownDays() : [];
-    var prev = S.entries.length && !placed && !own.length ? lastDay() : null;
+    var own = S.entries.length && !placed && !DRILL && S.offerOwn && S.meta && S.offerOwn === S.meta.dateText ? ownDays() : [];
+    var prev = S.entries.length && !placed && !own.length && !DRILL ? lastDay() : null;
     if (own.length) html += '<div class="note repeat"><span>You already placed crew for <b>' + esc(S.offerOwn) + '</b> before (' + own.map(function (h) { return esc(svcLabel(h.sv)) + ' ' + h.items.length; }).join(', ') + '). Bring those placements back?</span><button class="btn primary sm" data-act="restoreown">Restore ' + esc(S.offerOwn.replace(/\s\d{4}$/, '')) + '</button><button class="link" data-act="noown">No, start empty</button></div>';
     if (prev) html += '<div class="note repeat"><span>Same team as before? Place everyone like <b>' + esc(svcLabel(prev.sv)) + ' of ' + esc(prev.date) + '</b>' + (prev.sea ? ' (' + esc(prev.sea.toLowerCase()) + ')' : '') + '.</span><button class="btn primary sm" data-act="repeatlast">Repeat ' + esc(prev.date.replace(/\s\d{4}$/, '')) + ' · ' + prev.items.length + ' crew</button>' + (otherDays().length > 1 ? '<button class="link" data-act="days">Choose another day…</button>' : '') + '</div>';
     if (!S.stations.length) html += '<div class="note"><span>No stations yet.</span><button class="link" data-act="stations">Add stations</button></div>';
@@ -2916,6 +2945,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   /* ------------------------------------------------------------ day history */
   /* Every day's placements are kept (by crew name, shift and station name) so a later day can repeat them. */
   function recordDay() {
+    if (DRILL) return;   /* the drill board is not a day's work */
     var d = S.meta && S.meta.dateText; if (!d || !S.entries.length) return;
     index();
     var items = [];
@@ -3215,6 +3245,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 
   function switchSession(k, silent) {
     if (!SVC[k] || k === S.ui.session) return;
+    if (DRILL) leaveDrill(true);
     S.assigns[S.ui.session] = S.assign;
     undoBy[S.ui.session] = undoStack; undoStack = undoBy[k] || [];   /* each service has its own undo */
     S.ui.session = k; S.assign = S.assigns[k] || (S.assigns[k] = {}); HX = null;
@@ -3417,6 +3448,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     function applyFutureItem(p, rest, v) { if (p[0] === 'as') applyAsItem(p[2], rest, v); else if (v) S.hidden[rest] = 1; }
     futureSet(f);
     S.assign = S.assigns[S.ui.session] = S.assigns[S.ui.session] || {};
+    if (DRILL) S.assign = DRILL.assign;   /* the drill board stays open */
     if (applied.length) { save(); renderAll(); if (dayNote) toast(dayNote); }
     return applied;
   }
@@ -3680,6 +3712,193 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function nbHTML(s) {   /* '9:30 - 11:00 & 11:30 - 16:00': each range stays on one line */
     return String(s).split(/\s*&\s*/).map(function (x) { return '<span class="nw">' + esc(x) + '</span>'; }).join(' &amp; ');
   }
+  /* ---- emergency drill: crew on the exemption list stay at work; they get their own board and floor map */
+  function drillKey(sv) { var m = S.meta || {}; return (m.iso || m.dateText || 'day') + ':' + (sv || S.ui.session); }
+  function drillOf(sv) { return (S.drills || {})[drillKey(sv)] || null; }
+  function ensurePdf() {
+    if (!window.pdfjsLib) return false;
+    if (!pdfReady) { var src = document.getElementById('pdfWorker'); if (src) pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([src.textContent], { type: 'text/javascript' })); pdfReady = true; }
+    return true;
+  }
+  /* any file (PDF, xls, xlsx, csv) as plain text */
+  function fileText(f) {
+    return new Promise(function (ok, bad) {
+      var fr = new FileReader();
+      fr.onerror = function () { bad(new Error('could not open the file')); };
+      fr.onload = function () {
+        var data = new Uint8Array(fr.result);
+        if (/\.pdf$/i.test(f.name) || (data[0] === 0x25 && data[1] === 0x50)) {
+          if (!ensurePdf()) return bad(new Error('PDF reading is not available in this copy'));
+          pdfjsLib.getDocument({ data: data }).promise.then(function (doc) {
+            var ps = []; for (var i = 1; i <= doc.numPages; i++) ps.push(doc.getPage(i).then(function (p) { return p.getTextContent(); }).then(function (tc) {
+              var out = '', lastY = null;
+              tc.items.forEach(function (it) { var y = it.transform ? Math.round(it.transform[5]) : 0; out += (lastY !== null && Math.abs(y - lastY) > 2 ? '\n' : ' ') + it.str; lastY = y; });
+              return out;
+            }));
+            return Promise.all(ps);
+          }).then(function (pages) { ok(pages.join('\n')); }, bad);
+        } else {
+          try { var wb = XLSX.read(data, { type: 'array' }); ok(wb.SheetNames.map(function (n) { return XLSX.utils.sheet_to_csv(wb.Sheets[n], { FS: ' ' }); }).join('\n')); }
+          catch (e) { bad(e); }
+        }
+      };
+      fr.readAsArrayBuffer(f);
+    });
+  }
+  function toks(s) { return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean); }
+  function lev1(a, b) {   /* at most one letter different, missing or extra */
+    if (a === b) return true; if (Math.abs(a.length - b.length) > 1 || a.length < 4) return false;
+    var i = 0, j = 0, d = 0;
+    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+    return d + (a.length - i) + (b.length - j) <= 1;
+  }
+  /* who on today's service is on the list: every part of their name inside a short stretch of the list's text */
+  function matchExempt(text, sv) {
+    var T = toks(text), at = {}; T.forEach(function (t, i) { (at[t] = at[t] || []).push(i); });
+    var seen = {}, sure = [], maybe = [];
+    S.entries.forEach(function (e) {
+      if (e.lead || S.hidden[e.id]) return;
+      var k = pkey(e.name); if (seen[k]) return;
+      if (!inSessionPlain(e, sv)) return; seen[k] = 1;
+      var nt = toks(e.name).filter(function (t) { return t.length > 1 || toks(e.name).length < 3; });
+      if (nt.length < 2) return;
+      var win = nt.length + 2, starts = at[nt[0]] || [], hit = false;
+      nt.forEach(function (t) { if ((at[t] || []).length < starts.length || !starts.length) starts = at[t] || starts; });
+      for (var si = 0; si < starts.length && !hit; si++) {
+        var lo = Math.max(0, starts[si] - win), hi = Math.min(T.length, starts[si] + win + 1), w = T.slice(lo, hi);
+        var got = nt.filter(function (t) { return w.indexOf(t) >= 0; }).length;
+        if (got === nt.length) { /* all of them, close together */
+          var idx = nt.map(function (t) { var best = -1; for (var q = lo; q < hi; q++) if (T[q] === t && (best < 0 || Math.abs(q - starts[si]) < Math.abs(best - starts[si]))) best = q; return best; });
+          if (Math.max.apply(null, idx) - Math.min.apply(null, idx) <= win) hit = true;
+        }
+      }
+      if (hit) { sure.push(e); return; }
+      if (nt.length >= 2) {   /* one part spelt differently (Jr., a typo, a missing letter) */
+        var all = Object.keys(at);
+        for (var mi = 0; mi < nt.length; mi++) {
+          var rest = nt.filter(function (_, x) { return x !== mi; });
+          if (rest.length < 2 && nt.length < 3) { rest = nt; }
+          var st2 = at[rest[0]] || [];
+          for (var s2 = 0; s2 < st2.length; s2++) {
+            var w2 = T.slice(Math.max(0, st2[s2] - win), st2[s2] + win + 1);
+            if (rest.every(function (t) { return w2.indexOf(t) >= 0; }) && w2.some(function (t) { return lev1(t, nt[mi]) || (nt[mi].length >= 5 && t.length >= 5 && (t.indexOf(nt[mi]) === 0 || nt[mi].indexOf(t) === 0)); })) { maybe.push(e); return; }
+          }
+        }
+      }
+    });
+    return { sure: sure, maybe: maybe };
+  }
+  function inSessionPlain(e, sv) { var d = DRILL; DRILL = null; var r = inSession(e, sv); DRILL = d; return r; }
+  function listDate(text) {
+    var m = /(\d{1,2})(?:st|nd|rd|th)?\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})/i.exec(text);
+    if (!m) return '';
+    var d = new Date(m[2] + ' ' + m[1] + ', ' + m[3] + ' 12:00'); if (isNaN(d)) return '';
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  var drillDraft = null;
+  function openDrill() {
+    if (!S.entries.length) { toast('Load today\'s schedule first.'); return; }
+    var d = drillOf();
+    drillDraft = d ? JSON.parse(JSON.stringify(d)) : { time: S.ui.drillTime || '09:30', ex: {}, file: '', maybe: {} };
+    $('#drTime').value = drillDraft.time;
+    $('#drSv').textContent = svcLabel().toLowerCase();
+    renderDrill();
+    if (!$('#dlgDrill').open) $('#dlgDrill').showModal();
+  }
+  function renderDrill() {
+    var d = drillDraft, keys = Object.keys(d.ex), mk = Object.keys(d.maybe || {});
+    index();
+    var byK = {}; S.entries.forEach(function (e) { var k = pkey(e.name); if (!byK[k] && inSessionPlain(e, S.ui.session)) byK[k] = e; });
+    function row(k, on, tag) {
+      var e = byK[k], s = e && S.assigns[S.ui.session][e.id] && SM[S.assigns[S.ui.session][e.id]];
+      return '<label class="rv-row' + (tag ? ' warn' : '') + '"><input type="checkbox" data-drk="' + esc(k) + '"' + (on ? ' checked' : '') + '><span class="rv-n"><b>' + esc(e ? e.name : (d.ex[k] || d.maybe[k] || k)) + '</b>' + (tag ? '<small>' + tag + '</small>' : (e ? '<small>' + esc(shiftOf(e)) + '</small>' : '')) + '</span><span class="rv-st">' + (s ? esc(s.name) : '') + '</span></label>';
+    }
+    var h = d.file ? '<p class="rv-sum"><b>' + esc(d.file) + '</b>' + (d.warn ? '<br><span class="dr-warn">' + esc(d.warn) + '</span>' : '') + '</p>' : '<p class="rv-sum">Load the exemption list (PDF or Excel). The app finds the ' + esc(svcLabel().toLowerCase()) + ' crew on it; everyone else is at their muster station.</p>';
+    if (d.file || keys.length) {
+      h += section('staying at work (on the list)', 'ok', keys.map(function (k) { return row(k, true); }), true);
+      h += section('maybe: name spelt a little differently', 'warn', mk.filter(function (k) { return !d.ex[k]; }).map(function (k) { return row(k, false, 'on the list as a near match: tick if it is them'); }), true);
+      var others = Object.keys(byK).filter(function (k) { return !d.ex[k] && !(d.maybe || {})[k]; }).sort(function (a, b) { return byK[a].name.localeCompare(byK[b].name); });
+      h += section('not on the list: add someone by hand', 'new', others.map(function (k) { return row(k, false); }), false);
+    }
+    var wasOpen = {}, sc = $('#drBody').scrollTop; $$('#drBody details').forEach(function (x) { wasOpen[x.className] = x.open; });
+    $('#drBody').innerHTML = h;
+    $$('#drBody details').forEach(function (x) { if (x.className in wasOpen) x.open = wasOpen[x.className]; });
+    $('#drBody').scrollTop = sc;
+    var n = keys.length;
+    $('#drGo').textContent = n ? 'Assign ' + n + ' crew for the drill' : 'Assign for the drill';
+    $('#drGo').disabled = !n;
+    $('#drDel').hidden = !drillOf();
+  }
+  function drillTick(k, on) {
+    var e = S.entries.filter(function (x) { return pkey(x.name) === k; })[0];
+    if (on) drillDraft.ex[k] = e ? e.name : k; else delete drillDraft.ex[k];
+    renderDrill();
+  }
+  function loadExempt(f) {
+    toast('Reading ' + f.name + '…');
+    fileText(f).then(function (text) {
+      if (toks(text).length < 20) { toast('No text in that file (a scanned picture?). Use the PDF or Excel the safety office sends.'); return; }
+      var r = matchExempt(text, S.ui.session), d = drillDraft;
+      d.file = f.name; d.ex = {}; d.maybe = {};
+      r.sure.forEach(function (e) { d.ex[pkey(e.name)] = e.name; });
+      r.maybe.forEach(function (e) { d.maybe[pkey(e.name)] = e.name; });
+      var li = listDate(text), iso = S.meta && S.meta.iso;
+      d.warn = li && iso && li !== iso ? 'This list is for ' + longDate(li) + ', the schedule is for ' + S.meta.dateText + '.' : '';
+      renderDrill();
+      if (!r.sure.length && !r.maybe.length) toast('Nobody on today\'s ' + svcLabel().toLowerCase() + ' schedule is on that list.');
+    }, function (e) { toast('Could not read that file: ' + (e && e.message || e)); });
+  }
+  function saveDrill() {
+    var d = drillDraft, old = drillOf();
+    d.time = $('#drTime').value || '09:30'; S.ui.drillTime = d.time;
+    /* new drill: everyone starts where they are on the regular board, then you move them */
+    var A = old ? old.assign || {} : {}, reg = S.assigns[S.ui.session] || {}, keep = {};
+    S.entries.forEach(function (e) {
+      var k = pkey(e.name); if (!d.ex[k]) return;
+      if (A[e.id]) keep[e.id] = A[e.id]; else if (!old && reg[e.id]) keep[e.id] = reg[e.id];
+    });
+    d.assign = keep; d.at = Date.now(); delete d.maybe;
+    S.drills = S.drills || {}; S.drills[drillKey()] = d;
+    var ks = Object.keys(S.drills).sort(); while (ks.length > 30) delete S.drills[ks.shift()];
+    $('#dlgDrill').close();
+    enterDrill();
+  }
+  function enterDrill() {
+    var d = drillOf(); if (!d) return openDrill();
+    if (DRILL) leaveDrill(true);
+    S.assigns[S.ui.session] = S.assign;
+    undoBy[S.ui.session] = undoStack; undoStack = [];
+    DRILL = d; S.assign = d.assign = d.assign || {}; sessCache = {}; HX = null; S.ui.sel = null; selected.clear();
+    document.body.classList.add('drill');
+    save(); renderAll();
+  }
+  function leaveDrill(silent) {
+    if (!DRILL) return;
+    DRILL.assign = S.assign; DRILL = null;
+    S.assign = S.assigns[S.ui.session] || (S.assigns[S.ui.session] = {});
+    undoStack = undoBy[S.ui.session] || []; sessCache = {}; HX = null; S.ui.sel = null; selected.clear();
+    document.body.classList.remove('drill');
+    if (!silent) { save(); renderAll(); }
+  }
+  /* run something against the regular board, or the drill board, whatever is open */
+  function withBoard(drill, fn) {
+    var was = DRILL, d = drillOf();
+    if (drill && !d) return '';
+    if (!drill && was) { DRILL.assign = S.assign; DRILL = null; S.assign = S.assigns[S.ui.session]; sessCache = {}; HX = null; }
+    if (drill && !was) { S.assigns[S.ui.session] = S.assign; DRILL = d; S.assign = d.assign || {}; sessCache = {}; HX = null; }
+    try { return fn(); }
+    finally {
+      if (drill && !was) { DRILL = null; S.assign = S.assigns[S.ui.session]; sessCache = {}; HX = null; }
+      if (!drill && was) { S.assigns[S.ui.session] = S.assign; DRILL = drillOf(); S.assign = DRILL.assign; sessCache = {}; HX = null; }
+    }
+  }
+  function drillBanner() {
+    if (!DRILL) return '';
+    var n = S.entries.filter(function (e) { return DRILL.ex[pkey(e.name)] && inSession(e); }).length;
+    return '<div class="drillbar"><span>🚨 <b>Drill board · ' + esc(DRILL.time) + '</b> · ' + n + ' crew staying at work. Only they are shown; your regular board is kept.</span>' +
+      '<button class="btn sm" data-act="drilledit">Edit list / time</button><button class="btn sm primary" data-act="drillexit">Back to the regular board</button></div>';
+  }
+
   /* ---- notes for the next day: printed on the crew sheet and the floor map page */
   var NOTE_SIGNS = [
     ['', 'No sign'], ['⚠️', 'Important'], ['❗', 'Attention'], ['📢', 'Announcement'], ['ℹ️', 'Information'],
@@ -3735,6 +3954,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     $('#prHead').value = d.head;
     $('#prIdx').checked = d.idx; $('#prEmpty').checked = d.skipEmpty; $('#prUn').checked = d.un; if ($('#prMap')) { $('#prMap').checked = d.map; $('#prMapRow').hidden = !window.FloorMap; }
     fillNotes();
+    var dr = drillOf(); $('#prDrillRow').hidden = !dr || !window.FloorMap; $('#prDrill').checked = !!dr; if (dr) $('#prDrillT').textContent = dr.time;
     $('#dlgPrint').showModal();
   }
   function buildCrewSheet(o) {
@@ -3779,6 +3999,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     if (o.un && un.length) h += '<div class="pun"><b>Not assigned yet (' + un.length + ') · see your supervisor:</b> ' + un.map(function (e) { return esc(e.name); }).join(' · ') + '</div>';
     h += foot + '</div>';
 
+    if (o.mapOnly) h = '';
     /* optional page: floor map with the names written in each area */
     if (o.map && window.FloorMap) {
       var zs = '', rest = [], seen = {}, cst = {};
@@ -3796,13 +4017,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       }).join('');
       var unl = ents.filter(function (e) { return !isPlaced(e); });
       if (o.un && unl.length) side += '<div class="pms un"><b>Not assigned yet<i>' + unl.length + '</i></b>' + unl.map(function (e) { return '<span>' + esc(e.name) + '</span>'; }).join('') + '</div>';
-      h += '<div class="pp pm">' + header('Floor map · ' + svcLabel(), o.head, placed.length, 'crew placed') +
+      h += '<div class="pp pm' + (o.drill ? ' pdrill' : '') + '">' + (o.drill ? header('Emergency drill · ' + svcLabel() + ' · only crew staying at work', 'Drill · ' + DRILL.time, placed.length, 'crew staying') : header('Floor map · ' + svcLabel(), o.head, placed.length, 'crew placed')) +
         '<div class="pmw"><div class="pmap">' + FloorMap.svg(cst) + zs + '</div>' + (side ? '<div class="pside">' + side + '</div>' : '') + '</div>' +
-        notesHTML(S.ui.session, 'pnote pm-n' + (noteLines(S.ui.session).length > 4 ? ' c3' : '')) + foot + '</div>';
+        (o.drill ? '' : notesHTML(S.ui.session, 'pnote pm-n' + (noteLines(S.ui.session).length > 4 ? ' c3' : ''))) + foot + '</div>';
     }
 
     /* page 2: manager check-off, everyone on duty for this service, grouped by shift */
-    if (o.idx && ents.length) {
+    if (o.idx && ents.length && !o.mapOnly) {
       var order = {}; S.stations.forEach(function (s, i) { order[s.id] = i; });
       var groups = {}, gl = [];
       ents.filter(function (e) { return !e.lead; }).forEach(function (e) {
@@ -3898,7 +4119,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   }
   function printBoard(o) {
     if (!S.entries.length) { toast('Load a schedule first.'); return; }
-    $('#printSheet').innerHTML = buildCrewSheet(o);
+    $('#printSheet').innerHTML = withBoard(false, function () { return buildCrewSheet(Object.assign({}, o, { drill: false })); }) + (o.drill ? withBoard(true, function () { return buildCrewSheet({ head: o.head, map: true, mapOnly: true, drill: true, skipEmpty: o.skipEmpty, un: false }); }) : '');
     fitPages();
     var old = document.title;
     document.title = 'Crew sheet ' + svcLabel() + ' ' + fileStamp();
@@ -4044,6 +4265,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       else if (act === 'ntadd') { var nl = $('#ntList'); if (nl.children.length < 8) { nl.insertAdjacentHTML('beforeend', noteRow({ i: '', t: '' })); $('.nt-t', nl.lastElementChild).focus(); } else toast('Up to 8 lines fit on the printout.'); }
       else if (act === 'ntdel') { var row = actEl.closest('.nt-row'), nl2 = $('#ntList'); if (nl2.children.length > 1) row.remove(); else { $('.nt-t', row).value = ''; $('.nt-i', row).value = ''; } }
       else if (act === 'ntclear') { $('#ntTitle').value = ''; $('#ntList').innerHTML = noteRow({ i: '', t: '' }); }
+      else if (act === 'drill') { if (drillOf()) enterDrill(); else openDrill(); }
+      else if (act === 'drilledit') { openDrill(); }
+      else if (act === 'drillexit') { leaveDrill(); }
+      else if (act === 'drgo') { saveDrill(); }
+      else if (act === 'drdel') { if (window.confirm('Delete the drill for ' + svcLabel().toLowerCase() + ' today?')) { leaveDrill(true); delete S.drills[drillKey()]; $('#dlgDrill').close(); save(); renderAll(); } }
+      else if (act === 'drfile') { $('#drFile').click(); }
+      else if (DRILL && /^(repeatlast|days|smart)$/.test(act)) { toast('Not on the drill board. Go back to the regular board first.'); }
       else if (act === 'smart') { $('#expMenu').classList.remove('open'); openSmart(); }
       else if (act === 'rvgo') { applyReview(); }
       else if (act === 'rvmode') { S.ui.smartMode = actEl.getAttribute('data-mode'); save(); openSmart(S.ui.smartMode); }
@@ -4143,6 +4371,9 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     else if (v === 'alt') loadParsed(P.res, P.fileName, { iso: P.fileIso });
     else toast('Schedule not loaded.');
   });
+  $('#drFile').addEventListener('change', function () { var f = this.files[0]; this.value = ''; if (f) loadExempt(f); });
+  $('#drBody').addEventListener('change', function (ev) { var c = ev.target.closest('[data-drk]'); if (c) drillTick(c.getAttribute('data-drk'), c.checked); });
+  $('#drTime').addEventListener('change', function () { if (drillDraft) drillDraft.time = this.value; });
   $('#rvDay').addEventListener('change', function () { openRepeat(otherDays()[+this.value]); });
   $('#rvBody').addEventListener('change', countReview);
   $('#rvSmart').addEventListener('change', countReview);
@@ -4154,7 +4385,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   $('#dlgPrint').addEventListener('close', function () {
     readNotes();
     if ($('#dlgPrint').returnValue !== 'print') return;
-    var o = { head: $('#prHead').value.trim() || 'Crew Assignments', idx: $('#prIdx').checked, skipEmpty: $('#prEmpty').checked, un: $('#prUn').checked, map: !!($('#prMap') && $('#prMap').checked) };
+    var o = { head: $('#prHead').value.trim() || 'Crew Assignments', idx: $('#prIdx').checked, skipEmpty: $('#prEmpty').checked, un: $('#prUn').checked, map: !!($('#prMap') && $('#prMap').checked), drill: !$('#prDrillRow').hidden && $('#prDrill').checked };
     S.ui.print = o; save(); printBoard(o);
   });
   $('#dlgAdd').addEventListener('close', function () { if ($('#dlgAdd').returnValue === 'add') doAdd(); });
