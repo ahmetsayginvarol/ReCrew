@@ -595,3 +595,16 @@ fieldset.pnotes .hint { margin: 0 0 8px; font-size: 12.5px; color: var(--muted, 
 .pnote.pm-n li{font-size:11.5pt}
 .pnote.pm-n h3{font-size:11pt}
 .pnote.pm-n.c3 ul{columns:3}
+
+/* ---- emergency drill */
+.drillbtn { margin-right: 6px; } .drillbtn.has { border-color: #c0392b; color: #b03a2e; font-weight: 700; }
+.drillbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #fdecea; border: 1.5px solid #d9534f; color: #7a1f17; border-radius: 10px; padding: 9px 12px; margin: 0 0 10px; }
+.drillbar span { flex: 1 1 260px; }
+body.drill #board .board-h h2 { color: #b03a2e; }
+body.drill #side { box-shadow: inset 3px 0 0 #d9534f; }
+.dr-warn { color: #b03a2e; font-weight: 600; }
+#drTime { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line, #cfd7df); margin-left: 6px; }
+.pp.pdrill .ph { border-bottom-color: #c0392b; }
+.pp.pdrill .ph-k, .pp.pdrill h1 { color: #b03a2e; }
+#dlgDrill .rv-opt { justify-content: space-between; }
+#dlgDrill .dr-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
