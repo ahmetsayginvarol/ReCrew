@@ -148,12 +148,16 @@
   function dutyIdx(id) { var l = M.dutyList(S); for (var i = 0; i < l.length; i++) if (l[i].id === id) return i; return 0; }
   function color(dutyId) { return COLORS[dutyIdx(dutyId) % COLORS.length]; }
 
+  /* kinds of day: sea, port, turnaround */
+  function kindOptions(cur) { return M.KINDS.map(function (k) { return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + M.KIND_NAME[k] + '</option>'; }).join(''); }
+  function kindWord(k) { return (M.KIND_NAME[k] || 'day').toLowerCase(); }
+
   /* ---------------- top bar ---------------- */
   function renderTop() {
     $('#dayPick').value = ui.iso;
     var d = day(), p = $('#dayPill');
     p.className = 'daypill' + (d ? ' ' + d.kind : '');
-    p.textContent = d ? (d.kind === 'port' ? 'Port' + (d.port ? ' · ' + d.port : '') : 'Sea day') : 'Not planned';
+    p.textContent = d ? (d.kind === 'sea' ? 'Sea day' : (d.kind === 'turn' ? 'Turnaround' : 'Port') + (d.port ? ' · ' + d.port : '')) : 'Not planned';
     $$('.tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === ui.tab); });
     $$('.tab').forEach(function (t) { t.classList.toggle('on', t.id === 'tab-' + ui.tab); });
   }
@@ -195,7 +199,7 @@
   /* ---- the station chart: ST # | tables | two names, as printed ---- */
   function renderStations(dutyId) {
     var d = day(), x = S.duties[dutyId], c = M.chart(S, ui.iso, dutyId);
-    var hours = T.rangesText(x.ranges[d.kind]);
+    var hours = T.rangesText(M.hours(x, d.kind));
     var nonLeads = Object.keys(c.on).filter(function (cid) { return !c.on[cid].lead; }).sort(function (a, b) { return name(a).localeCompare(name(b)); });
     function opts(cur) {
       var o = '<option value="">—</option>';
@@ -233,7 +237,7 @@
     if (!from || !to) return;
     var cur = M.chart(S, ui.iso, toId), has = cur.rows.some(function (r) { return r.crew[0] || r.crew[1] || r.closed; });
     var missing = M.notOn(S, ui.iso, fromId, toId);
-    var canAdd = (to.ranges[d.kind] || []).length;
+    var canAdd = M.hours(to, d.kind).length;
     function go(add) {
       var res;
       closeDlg();
@@ -245,7 +249,7 @@
     var body = (has ? '<p>This replaces the stations already set on <b>' + esc(to.name) + '</b>.</p>' : '') +
       (missing.length ? '<p><b>' + missing.length + '</b> of the ' + esc(from.name) + ' team ' + (missing.length === 1 ? 'is' : 'are') + ' not on ' + esc(to.name) + ' yet:</p><div class="list" style="max-height:180px;overflow:auto">' +
         missing.map(function (k) { return '<div>' + esc(name(k)) + '</div>'; }).join('') + '</div>' +
-        (canAdd ? '' : '<p class="muted">' + esc(to.name) + ' has no times for a ' + d.kind + ' day, so they can only be left out.</p>') : '');
+        (canAdd ? '' : '<p class="muted">' + esc(to.name) + ' has no times for a ' + kindWord(d.kind) + ', so they can only be left out.</p>') : '');
     var btns = [{ id: 'cancel', label: 'Cancel' }];
     if (missing.length) { btns.push({ id: 'only', label: 'Copy, leave them out' }); if (canAdd) btns.push({ id: 'add', label: 'Copy and add them to ' + to.name, cls: 'primary' }); }
     else btns.push({ id: 'only', label: 'Copy', cls: 'primary' });
@@ -259,7 +263,7 @@
     var withCrew = ds.filter(function (x) { return cnt(x.id); });
     if (ds.length < 2 || !withCrew.length) { toast('Switching needs two shifts on this day with people on at least one.'); return; }
     var a0 = withCrew[0].id, b0 = (ds.filter(function (x) { return x.id !== a0 && x.sheet === S.duties[a0].sheet; })[0] || ds.filter(function (x) { return x.id !== a0; })[0]).id;
-    function sel(id, cur) { return '<select id="' + id + '" style="width:100%;max-width:none">' + ds.map(function (x) { return '<option value="' + x.id + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(T.rangesText(x.ranges[d.kind]) || 'no times') + ' · ' + cnt(x.id) + ' on it</option>'; }).join('') + '</select>'; }
+    function sel(id, cur) { return '<select id="' + id + '" style="width:100%;max-width:none">' + ds.map(function (x) { return '<option value="' + x.id + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(T.rangesText(M.hours(x, d.kind)) || 'no times') + ' · ' + cnt(x.id) + ' on it</option>'; }).join('') + '</select>'; }
     dialog('Switch team', '<p class="muted" style="margin-top:0">Everyone on the first shift goes to the second, and everyone on the second to the first. They take the new shift\'s hours; leads stay leads.</p>' +
       '<div class="form" style="grid-template-columns:auto minmax(0,1fr)"><label for="swA">Shift</label>' + sel('swA', a0) + '<label for="swB">with</label>' + sel('swB', b0) + '</div><div id="swPrev" class="list" style="margin-top:10px"></div>',
       [{ id: 'cancel', label: 'Cancel' }, { id: 'go', label: '⇄ Switch', cls: 'primary' }],
@@ -280,9 +284,9 @@
       d.assigns.forEach(function (x) { if (x.duty === b && inA[x.crew]) both[x.crew] = 1; });
       var line = function (from, to) {
         var ps = d.assigns.filter(function (x) { return x.duty === from && !both[x.crew]; });
-        var miss = !(S.duties[to].ranges[d.kind] || []).length;
-        return '<div><b>' + ps.length + '</b> from ' + esc(S.duties[from].name) + ' → ' + esc(S.duties[to].name) + ' ' + esc(T.rangesText(S.duties[to].ranges[d.kind])) +
-          (miss && ps.length ? ' <span class="tag warn">no ' + d.kind + ' day times: they keep their hours</span>' : '') + '</div>';
+        var miss = !M.hours(S.duties[to], d.kind).length;
+        return '<div><b>' + ps.length + '</b> from ' + esc(S.duties[from].name) + ' → ' + esc(S.duties[to].name) + ' ' + esc(T.rangesText(M.hours(S.duties[to], d.kind))) +
+          (miss && ps.length ? ' <span class="tag warn">no ' + kindWord(d.kind) + ' times: they keep their hours</span>' : '') + '</div>';
       };
       el.innerHTML = line(a, b) + line(b, a) + (Object.keys(both).length ? '<div class="muted">' + Object.keys(both).length + ' on both stay as they are.</div>' : '');
     }
@@ -296,7 +300,7 @@
     var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; });
     if (!on) {
       if (!M.available(S, S.crew[cid], ui.iso).ok) { toast(name(cid) + ' is not available on this day.'); return; }
-      if (!(x.ranges[d.kind] || []).length) { toast(x.name + ' has no times for a ' + d.kind + ' day. Set them in Templates.'); return; }
+      if (!M.hours(x, d.kind).length) { toast(x.name + ' has no times for a ' + kindWord(d.kind) + '. Set them in Templates.'); return; }
     }
     change(function () {
       if (!on) M.addAssign(S, ui.iso, cid, dutyId);
@@ -312,7 +316,7 @@
     var noCrew = !Object.keys(S.crew).length;
     $('#empty').innerHTML = '<h2>' + esc(T.dateText(ui.iso, true)) + ' is not planned yet</h2>' +
       (noCrew ? '<p class="muted">Start by importing the crew master list (Roster tab), or import an existing schedule: its names are added for you to confirm.</p>' : '') +
-      '<div class="db" style="padding:0"><div class="two"><div><label class="f">Kind of day</label><select id="ndKind"><option value="sea">Sea day</option><option value="port">Port day</option></select></div>' +
+      '<div class="db" style="padding:0"><div class="two"><div><label class="f">Kind of day</label><select id="ndKind">' + kindOptions('sea') + '</select></div>' +
       '<div><label class="f">Port</label><input type="text" id="ndPort" placeholder="e.g. St Lucia"></div></div>' +
       '<label class="f">Start from</label><select id="ndFrom"><option value="">An empty day (duties from the templates)</option>' +
       others.map(function (k) { return '<option value="' + k + '"' + (k === prev ? ' selected' : '') + '>The team of ' + esc(T.dateText(k, true)) + '</option>'; }).join('') + '</select>' +
@@ -395,7 +399,7 @@
     b.hidden = ps.length < 2 && !ui.multi;
     if (b.hidden) return;
     var onDay = d ? ps.filter(function (k) { return d.assigns.some(function (a) { return a.crew === k; }); }) : [];
-    var duties = d ? runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length; }) : [];
+    var duties = d ? runningDuties().filter(function (x) { return M.hours(x, d.kind).length; }) : [];
     b.innerHTML = '<div><b>' + ps.length + ' picked</b> <span class="muted">' + (ps.length ? esc(ps.slice(0, 3).map(name).join('; ') + (ps.length > 3 ? ' …' : '')) : 'tap names to pick them') + '</span></div>' +
       (ps.length ? '<div class="muted" style="font-size:12px">' + (ui.view === 'timeline' ? 'Tap a duty, drag them onto one, or:' : 'Tap a place: they fill it and the next free places.') + '</div>' +
         '<div class="pickacts">' + (d ? '<select id="pickDuty" aria-label="Add the picked crew to a duty"><option value="">Add to a duty…</option>' + duties.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '</select>' : '') +
@@ -407,7 +411,7 @@
     if (ps.length === 1) { assign(ps[0], dutyId); clearPicks(); render(); return; }
     var res;
     change(function () { res = M.assignMany(S, ui.iso, ps, dutyId); clearPicks(); });
-    var why = { already: 'already on it', notimes: 'no times on a ' + d.kind + ' day', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
+    var why = { already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
     toast(res.added.length + ' → ' + x.name + (res.skipped.length ? '. Not added: ' + res.skipped.map(function (k) { return name(k.crew) + ' (' + (why[k.why] || k.why) + ')'; }).join('; ') : '') + '.', res.skipped.length ? 8000 : 3500);
   }
   /* several picked onto the chart: this place, then the next open empty places in order */
@@ -421,7 +425,7 @@
     change(function () {
       ids.forEach(function (cid) {
         var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === ui.view; });
-        if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !(x.ranges[d.kind] || []).length)) { skipped.push(cid); return; }
+        if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !M.hours(x, d.kind).length)) { skipped.push(cid); return; }
         var sl = slots.shift(); if (!sl) { skipped.push(cid); return; }
         if (!on) M.addAssign(S, ui.iso, cid, ui.view);
         var q = sl.split(':'); M.place(S, ui.iso, ui.view, q[0], +q[1], cid, true);
@@ -433,7 +437,7 @@
 
   function runningDuties() {
     var d = day();
-    return M.dutyList(S).filter(function (x) { return (x.ranges[d.kind] || []).length || d.assigns.some(function (a) { return a.duty === x.id; }); });
+    return M.dutyList(S).filter(function (x) { return M.hours(x, d.kind).length || d.assigns.some(function (a) { return a.duty === x.id; }); });
   }
   function axisHtml() {
     var v = S.settings.view, ticks = '';
@@ -453,8 +457,8 @@
         if (s.target) tl += 'M' + x0 + ' ' + yt + 'L' + (x0 + step) + ' ' + yt;
         if (s.target && s.n < s.target) shorts += '<rect x="' + x0 + '" y="0" width="' + step + '" height="' + H + '" fill="rgba(180,35,24,.15)"><title>' + T.fmt(s.t) + ': ' + s.n + ' of ' + s.target + '</title></rect>';
       });
-      var hours = (x.ranges[d.kind] || []).map(function (r) { return '<rect x="' + (r[0] - v.from) + '" y="0" width="' + (r[1] - r[0]) + '" height="' + H + '" fill="' + color(x.id) + '" opacity=".08"/>'; }).join('');
-      html += '<div class="dline" data-drop="1" data-duty="' + x.id + '"><div class="dn" title="' + esc(x.name + ' ' + T.rangesText(x.ranges[d.kind])) + '"><span class="sw" style="background:' + color(x.id) + '"></span><span class="t">' + esc(x.name) + '</span><span class="tag">' + n + (tgt ? '/' + tgt : '') + '</span></div>' +
+      var hours = M.hours(x, d.kind).map(function (r) { return '<rect x="' + (r[0] - v.from) + '" y="0" width="' + (r[1] - r[0]) + '" height="' + H + '" fill="' + color(x.id) + '" opacity=".08"/>'; }).join('');
+      html += '<div class="dline" data-drop="1" data-duty="' + x.id + '"><div class="dn" title="' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '"><span class="sw" style="background:' + color(x.id) + '"></span><span class="t">' + esc(x.name) + '</span><span class="tag">' + n + (tgt ? '/' + tgt : '') + '</span></div>' +
         '<svg class="curve" viewBox="0 0 ' + w + ' ' + H + '" preserveAspectRatio="none" aria-label="' + esc(x.name) + ' headcount">' + hours + shorts +
         (tl ? '<path d="' + tl + '" stroke="#b42318" stroke-width="1.5" stroke-dasharray="4 3" fill="none" vector-effect="non-scaling-stroke"/>' : '') +
         '<path d="' + line + '" stroke="' + color(x.id) + '" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg></div>';
@@ -524,7 +528,7 @@
     var d = day(), x = S.duties[dutyId];
     if (!d || !x) return;
     if (d.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; })) { toast(name(cid) + ' is already on ' + x.name + '.'); return; }
-    if (!(x.ranges[d.kind] || []).length) { toast(x.name + ' has no times for a ' + d.kind + ' day. Set them in Templates.'); return; }
+    if (!M.hours(x, d.kind).length) { toast(x.name + ' has no times for a ' + kindWord(d.kind) + '. Set them in Templates.'); return; }
     var before = M.checkDay(S, ui.iso).filter(function (p) { return p.crew === cid && p.sev === 'hard'; }).length;
     change(function () { M.addAssign(S, ui.iso, cid, dutyId); ui.sel = null; });
     var after = probs.filter(function (p) { return p.crew === cid && p.sev === 'hard'; }).length;
@@ -591,16 +595,16 @@
     var d = day(); if (!d || !S.crew[cid]) return;
     var mine = d.assigns.filter(function (a) { return a.crew === cid; });
     var a = aid ? findAssign(aid) : null, ax = a && S.duties[a.duty];
-    var addable = runningDuties().filter(function (x2) { return !mine.some(function (m) { return m.duty === x2.id; }) && (x2.ranges[d.kind] || []).length; });
+    var addable = runningDuties().filter(function (x2) { return !mine.some(function (m) { return m.duty === x2.id; }) && M.hours(x2, d.kind).length; });
     /* the other location first: someone on the MDR is most likely wanted in the W.F.M, and the other way round */
     var here = {}; mine.forEach(function (m) { if (S.duties[m.duty]) here[S.duties[m.duty].sheet] = 1; });
     addable.sort(function (p1, p2) { return (here[p1.sheet] ? 1 : 0) - (here[p2.sheet] ? 1 : 0) || (p1.sheet < p2.sheet ? -1 : p1.sheet > p2.sheet ? 1 : 0) || p1.order - p2.order; });
     var h = '<div class="cx-h"><b>' + esc(name(cid)) + '</b><small>' + esc(mine.map(function (m) { return S.duties[m.duty] ? S.duties[m.duty].name : ''; }).join(' · ') || 'no duty yet') + '</small></div>' +
       '<div class="cx-sub"><div class="cx-t">' + (mine.length ? (mine.length === 1 ? 'Add second duty' : 'Add another duty') : 'Add a duty') + '</div>' +
       (addable.length ? addable.map(function (x2, i) {
-        var ov = overlaps(cid, x2.ranges[d.kind]);
+        var ov = overlaps(cid, M.hours(x2, d.kind));
         var head = (!i || addable[i - 1].sheet !== x2.sheet) ? '<div class="cx-loc">' + esc((S.settings.sheets && S.settings.sheets[x2.sheet]) || x2.sheet) + '</div>' : '';
-        return head + '<button type="button" data-cx="add" data-cid="' + cid + '" data-did="' + x2.id + '"><span class="sw" style="background:' + color(x2.id) + '"></span>' + esc(x2.name) + ' <span class="muted">' + esc(T.rangesText(x2.ranges[d.kind])) + '</span>' +
+        return head + '<button type="button" data-cx="add" data-cid="' + cid + '" data-did="' + x2.id + '"><span class="sw" style="background:' + color(x2.id) + '"></span>' + esc(x2.name) + ' <span class="muted">' + esc(T.rangesText(M.hours(x2, d.kind))) + '</span>' +
           (ov.length ? ' <span class="tag warn" title="Overlaps ' + esc(ov.join(', ')) + '">overlaps</span>' : '') + '</button>';
       }).join('') : '<small>Every duty of this day is taken.</small>') + '</div><hr>' +
       (a ? '<button type="button" data-cx="edit" data-aid="' + a.id + '">Edit ' + esc(ax ? ax.name : 'duty') + '…</button>' : '') +
@@ -616,7 +620,7 @@
   }
   /* a second duty with its own hours; when they overlap the first, the times open to trim */
   function addSecond(cid, dutyId) {
-    var d = day(), x = S.duties[dutyId], ov = overlaps(cid, x.ranges[d.kind] || []), id;
+    var d = day(), x = S.duties[dutyId], ov = overlaps(cid, M.hours(x, d.kind) || []), id;
     change(function () { id = M.addAssign(S, ui.iso, cid, dutyId).id; });
     if (ov.length) { toast(name(cid) + ' → ' + x.name + '. Its hours overlap ' + ov.join(', ') + ': set the times for this duty.', 6000); openAssign(id); }
     else toast(name(cid) + ' → ' + x.name + ' as well.');
@@ -650,7 +654,7 @@
     var opts = M.dutyList(S).map(function (x) { return '<option value="' + x.id + '"' + (x.id === a.duty ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('');
     dialog(name(a.crew), '<label class="f">Duty</label><select id="aDuty">' + opts + '</select>' +
       '<label class="f">Times (24-hour; two parts with &amp;)</label><input type="text" id="aTimes" value="' + esc(T.rangesText(a.ranges)) + '">' +
-      '<div class="muted" style="font-size:12px;margin-top:3px">Duty times on a ' + d.kind + ' day: ' + esc(T.rangesText(M.dutyRanges(S, a.duty, d.kind)) || 'none') + '</div>' +
+      '<div class="muted" style="font-size:12px;margin-top:3px">Duty times on a ' + kindWord(d.kind) + ': ' + esc(T.rangesText(M.dutyRanges(S, a.duty, d.kind)) || 'none') + '</div>' +
       '<label class="f"><input type="checkbox" id="aLead"' + (a.lead ? ' checked' : '') + '> Leads this group (printed above it, without a number)</label>' +
       '<label class="f">Note (printed in brackets after the name)</label><input type="text" id="aNote" value="' + esc(a.note) + '" maxlength="40">',
       [{ id: 'del', label: 'Take off this duty', cls: 'danger' }, { id: 'reset', label: 'Duty times' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Save', cls: 'primary' }],
@@ -673,7 +677,7 @@
     var people = {}; d.assigns.forEach(function (a) { people[a.crew] = 1; });
     var n = Object.keys(people).length;
     if (!d.assigns.length) { toast('The board is already empty.'); return; }
-    dialog('Clear the board of ' + T.dateText(ui.iso, true) + '?', '<p style="margin-top:0">This takes <b>' + n + ' people</b> (' + d.assigns.length + ' duty assignment' + (d.assigns.length === 1 ? '' : 's') + ') off the day, with the station charts and dinner changes. The day stays a ' + d.kind + ' day' + (d.port ? ' in ' + esc(d.port) : '') + '.</p><p class="muted">Undo brings it all back.</p>',
+    dialog('Clear the board of ' + T.dateText(ui.iso, true) + '?', '<p style="margin-top:0">This takes <b>' + n + ' people</b> (' + d.assigns.length + ' duty assignment' + (d.assigns.length === 1 ? '' : 's') + ') off the day, with the station charts and dinner changes. The day stays a ' + kindWord(d.kind) + '' + (d.port ? ' in ' + esc(d.port) : '') + '.</p><p class="muted">Undo brings it all back.</p>',
       [{ id: 'cancel', label: 'Cancel' }, { id: 'go', label: 'Clear the board', cls: 'danger' }],
       function (act) { if (act !== 'go') { if (act === 'cancel') closeDlg(); return; } closeDlg(); change(function () { M.clearDay(S, ui.iso); clearPicks(); }); toast('Board cleared. Undo brings it back.', 5000); });
   }
@@ -712,9 +716,9 @@
     if (d) {
       var mine = d.assigns.filter(function (a) { return a.crew === cid; });
       var off = offs.indexOf(ui.iso) >= 0, dn = d.dinner && d.dinner[cid] !== undefined ? (d.dinner[cid] ? 'yes' : 'no') : 'default';
-      dayHtml = '<h3 class="ch">' + esc(T.dateText(ui.iso, true)) + ' · ' + (d.kind === 'port' ? 'port day' : 'sea day') + '</h3>' +
+      dayHtml = '<h3 class="ch">' + esc(T.dateText(ui.iso, true)) + ' · ' + M.KIND_NAME[d.kind].toLowerCase() + '</h3>' +
         (mine.length ? '<div class="list">' + mine.map(function (a) { return '<div><span class="sw" style="background:' + color(a.duty) + ';display:inline-block;margin-right:6px"></span><b>' + esc(S.duties[a.duty] ? S.duties[a.duty].name : '') + '</b> ' + esc(T.rangesText(a.ranges)) + (a.lead ? ' <span class="tag">lead</span>' : '') + (a.note ? ' <span class="muted">' + esc(a.note) + '</span>' : '') + ' <button type="button" class="link" data-dlg="edit:' + a.id + '">edit</button></div>'; }).join('') + '</div>' : '<p class="muted">No duty on this day.</p>') +
-        '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length && !mine.some(function (a) { return a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(x.ranges[d.kind])) + '</option>'; }).join('') + '</select>' +
+        '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return M.hours(x, d.kind).length && !mine.some(function (a) { return a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '</option>'; }).join('') + '</select>' +
         '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
         '<select id="cdDin"><option value="default"' + (dn === 'default' ? ' selected' : '') + '>As usual for this person (' + (p.dinner === false ? 'no dinner' : 'works dinner') + ')</option><option value="yes"' + (dn === 'yes' ? ' selected' : '') + '>Works dinner</option><option value="no"' + (dn === 'no' ? ' selected' : '') + '>No dinner</option></select>' +
         '<label class="f"><input type="checkbox" id="cdOff"' + (off ? ' checked' : '') + '> Day off on ' + esc(T.dateText(ui.iso)) + '</label>';
@@ -747,7 +751,7 @@
       '<div class="ch">Hours of work a day <span class="muted">(dinner included)</span></div>' + hoursChart(cid, to) +
       (top.length ? '<div class="ch">Duties</div><div class="chips">' + top.map(function (k) { return '<span class="chip">' + esc(k) + ' · ' + tot.byDuty[k] + '</span>'; }).join('') + '</div>' : '') +
       '<div class="ch">Day by day</div>' + (hist.length ? '<table class="grid hist"><thead><tr><th>Day</th><th>Duties</th><th>Hours</th></tr></thead><tbody>' + hist.map(function (h) {
-        return '<tr' + (h.iso === ui.iso ? ' class="now"' : '') + '><td><button type="button" class="link" data-dlg="go:' + h.iso + '">' + esc(T.dateText(h.iso, true)) + '</button><div class="muted" style="font-size:11.5px">' + (h.kind ? (h.kind === 'port' ? 'Port' : 'Sea') + (h.port ? ' · ' + esc(h.port) : '') : '') + '</div></td>' +
+        return '<tr' + (h.iso === ui.iso ? ' class="now"' : '') + '><td><button type="button" class="link" data-dlg="go:' + h.iso + '">' + esc(T.dateText(h.iso, true)) + '</button><div class="muted" style="font-size:11.5px">' + (h.kind ? ({ sea: 'Sea', port: 'Port', turn: 'Turnaround' }[h.kind] || '') + (h.port ? ' · ' + esc(h.port) : '') : '') + '</div></td>' +
           '<td>' + (h.items.map(function (i) { return '<div><b>' + esc(i.name) + '</b> ' + esc(T.rangesText(i.ranges)) + (i.lead ? ' <span class="tag">lead</span>' : '') + (i.note ? ' <span class="muted">' + esc(i.note) + '</span>' : '') + '</div>'; }).join('') +
             h.places.map(function (x) { return '<div class="muted" style="font-size:12px">Station ' + esc(x.labels.join(', ')) + '</div>'; }).join('') + (h.dinner ? '<div class="muted" style="font-size:12px">Dinner</div>' : '') + (h.off ? '<span class="tag warn">day off</span>' : '')) + '</td>' +
           '<td style="white-space:nowrap">' + (h.items.length ? T.hoursText(h.minutes) : '') + '</td></tr>';
@@ -811,7 +815,7 @@
 
   function openDayInfo() {
     var d = day(); if (!d) return;
-    dialog(T.dateText(ui.iso, true), '<div class="two"><div><label class="f">Kind of day</label><select id="diKind"><option value="sea"' + (d.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (d.kind === 'port' ? ' selected' : '') + '>Port day</option></select></div>' +
+    dialog(T.dateText(ui.iso, true), '<div class="two"><div><label class="f">Kind of day</label><select id="diKind">' + kindOptions(d.kind) + '</select></div>' +
       '<div><label class="f">Port</label><input type="text" id="diPort" value="' + esc(d.port) + '"></div></div>' +
       '<p class="muted" style="font-size:12.5px">Changing the kind of day moves everyone who keeps the duty times to the other kind\'s times. Personal hours stay.</p>',
       [{ id: 'del', label: 'Delete this day', cls: 'danger' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Save', cls: 'primary' }],
@@ -958,20 +962,21 @@
         : d.planned ? '<label class="tag warn" style="cursor:pointer"><input type="checkbox" data-lgrep="' + esc(d.key) + '"' + (LG.replace[d.key] ? ' checked' : '') + '> Already planned: replace it</label>'
         : '<span class="tag ok">New day</span>';
       return '<tr><td>' + esc(d.file) + '</td><td><input type="date" data-lgday="' + esc(d.key) + '" data-f="iso" value="' + esc(d.iso) + '"></td>' +
-        '<td><select data-lgday="' + esc(d.key) + '" data-f="kind"><option value="sea"' + (d.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (d.kind === 'port' ? ' selected' : '') + '>Port day</option></select></td>' +
+        '<td><select data-lgday="' + esc(d.key) + '" data-f="kind">' + kindOptions(d.kind) + '</select></td>' +
         '<td><input type="text" data-lgday="' + esc(d.key) + '" data-f="port" value="' + esc(d.port) + '"></td><td>' + st + '</td></tr>';
     }).join('');
     var dutyRows = P.rows.map(function (r) {
       var sel = map[r.key], how = sel === r.suggest ? HOW[r.how] : ['', 'your choice'];
-      var seen = r.votes.sea, port = r.votes.port, hv = Object.keys(port).length || !Object.keys(seen).length ? port : seen;
-      var hours = Object.keys(hv).length ? votesText(hv) : Object.keys(r.starts.port).concat(Object.keys(r.starts.sea)).length ? 'starts ' + T.fmt(+Object.keys(r.starts.port).concat(Object.keys(r.starts.sea))[0]) : '<span class="muted">no hours</span>';
+      var hv = {}, sts = [];
+      M.KINDS.forEach(function (k) { Object.keys(r.votes[k]).forEach(function (t) { hv[t] = (hv[t] || 0) + r.votes[k][t]; }); sts = sts.concat(Object.keys(r.starts[k])); });
+      var hours = Object.keys(hv).length ? votesText(hv) : sts.length ? 'starts ' + T.fmt(+sts[0]) : '<span class="muted">no hours</span>';
       return '<tr' + (sel === 'skip' ? ' class="lgoff"' : '') + '><td><b title="' + esc(r.titles.join('\n')) + '">' + esc(r.name) + '</b>' +
         (r.also.length ? '<br><span class="muted" style="font-size:12px">with ' + esc(r.also.join(' · ')) + '</span>' : '') +
         (r.titles.length > 1 ? '<br><span class="muted" style="font-size:12px">written ' + r.titles.length + ' ways</span>' : '') + '</td>' +
         '<td>' + esc(r.sheet) + '</td><td class="mono">' + hours + '</td><td>' + r.nDays + ' day' + (r.nDays > 1 ? 's' : '') + '<br><span class="muted">' + r.people + ' places</span></td>' +
         '<td><select data-lgrow="' + esc(r.key) + '">' + lgDutyOptions(sel) + '</select><br><span class="tag ' + how[0] + '">' + how[1] + (r.how === 'similar' && sel === r.suggest ? ' ' + Math.round(r.score * 100) + '%' : '') + '</span></td></tr>';
     }).join('');
-    var KIND = { sea: 'Sea days', port: 'Port days' };
+    var KIND = { sea: 'Sea days', port: 'Port days', turn: 'Turnaround days' };
     var changes = H.changes.map(function (c) {
       var keep = !!LG.keep[c.key], why = c.how === 'start' ? 'the files start at ' + T.fmt(c.files[0][0]) + ' (' + c.count + ' of ' + c.of + ' people)'
         : c.count + ' of ' + c.of + ' places on ' + c.days + ' day' + (c.days > 1 ? 's' : '') + (c.others.length ? '; also ' + c.others.map(function (o) { return o.text + ' ×' + o.n; }).join(', ') : '');
@@ -982,10 +987,12 @@
           '<label><input type="radio" name="k' + esc(c.key) + '" data-lgkeep="' + esc(c.key) + '" value="keep"' + (keep ? ' checked' : '') + '> Keep ours (those people get their own hours)</label></div>') + '</div>';
     }).join('');
     var fresh = H.fresh.map(function (f) {
-      var same = M.sameRanges(f.ranges.sea, f.ranges.port);
-      return '<div><span style="flex:1"><b>' + esc(f.name) + '</b> <span class="muted">' + esc(f.sheet) + '</span></span>' +
-        (!f.ranges.port.length && !f.ranges.sea.length ? '<span class="tag bad">no hours in the files: set them in Templates</span>' : f.guessed ? '<span class="tag warn">start only: 4 hours assumed</span>' : '') +
-        '<span class="mono">' + (same ? esc(T.rangesText(f.ranges.port)) : 'sea ' + esc(T.rangesText(f.ranges.sea)) + ' · port ' + esc(T.rangesText(f.ranges.port))) + '</span></div>';
+      var act = M.KINDS.filter(function (k) { return f.on[k]; }), txt = act.map(function (k) { return T.rangesText(f.ranges[k]); });
+      var same = txt.every(function (t) { return t === txt[0]; }), none = M.KINDS.every(function (k) { return !f.ranges[k].length; });
+      return '<div><span style="flex:1"><b>' + esc(f.name) + '</b> <span class="muted">' + esc(f.sheet) + '</span><br><span class="muted" style="font-size:12px">active on ' +
+        (act.length === M.KINDS.length ? 'every day' : esc(act.map(function (k) { return kindWord(k) + 's'; }).join(', ') || 'no day')) + '</span></span>' +
+        (none ? '<span class="tag bad">no hours in the files: set them in Templates</span>' : f.guessed ? '<span class="tag warn">start only: 4 hours assumed</span>' : '') +
+        '<span class="mono">' + (same ? esc(txt[0] || '') : act.map(function (k, i) { return { sea: 'sea ', port: 'port ', turn: 'turn. ' }[k] + esc(txt[i]); }).join(' · ')) + '</span></div>';
     }).join('');
     /* names, once for all the files */
     var ask = LG.ask = Object.keys(P.names).filter(function (k) { return P.names[k].match.how !== 'exact' && P.names[k].match.how !== 'alias'; });
@@ -1151,16 +1158,21 @@
   /* ---------------- templates ---------------- */
   function renderTemplates() {
     var ds = M.dutyList(S);
-    $('#tab-templates').innerHTML = '<h1>Templates</h1><p class="sub">Duties with their times on sea days and port days. A duty with no times for a kind of day does not run then. ' +
+    $('#tab-templates').innerHTML = '<h1>Templates</h1><p class="sub">Duties with their times on sea, port and turnaround days. Tick the kinds of day a duty runs on (Water Station on port days only, Wheelchair Assistance on turnaround days only); unticked, it is left off those days. ' +
       'Targets draw the line on the headcount curves. Write times in 24 hours; two parts with &amp;, e.g. 09:30-11:00 &amp; 11:30-16:00.</p>' +
       '<div class="toolbar"><button class="sbtn primary" data-act="addduty">Add a duty</button></div>' +
-      '<table class="grid"><thead><tr><th></th><th>Duty (as printed)</th><th>Sheet</th><th>Sea day times</th><th>Port day times</th><th>Target sea</th><th>Target port</th><th>Print on</th><th title="Crew on this duty get stations from the chart below">Stations</th><th></th></tr></thead><tbody>' +
+      '<table class="grid tpl"><thead><tr><th></th><th>Duty (as printed)</th><th>Sheet</th>' + M.KINDS.map(function (k) { return '<th>' + M.KIND_NAME[k] + '</th>'; }).join('') + '<th title="Headcount target on each kind of day">Target sea / port / turn.</th><th>Print on</th><th title="Crew on this duty get stations from the chart below">Stations</th><th></th></tr></thead><tbody>' +
       ds.map(function (d, i) {
-        function times(kind) { return '<input type="text" data-dt="' + d.id + '" data-kind="' + kind + '" value="' + esc(T.rangesText(d.ranges[kind])) + '" placeholder="not on ' + kind + ' days">'; }
+        var on = d.on || {};
+        function times(kind) {
+          var off = on[kind] === false;
+          return '<div class="kday' + (off ? ' off' : '') + '"><label class="kon" title="Runs on ' + kindWord(kind) + 's"><input type="checkbox" data-don="' + d.id + '" data-kind="' + kind + '"' + (off ? '' : ' checked') + '> Active</label>' +
+            '<input type="text" data-dt="' + d.id + '" data-kind="' + kind + '" value="' + esc(T.rangesText(d.ranges[kind])) + '" placeholder="' + (off ? 'not on ' + kindWord(kind) + 's' : 'no times yet') + '"' + (off ? ' disabled' : '') + '></div>';
+        }
         return '<tr><td><span class="sw" style="background:' + COLORS[i % COLORS.length] + ';display:inline-block"></span></td><td><input type="text" data-dn="' + d.id + '" value="' + esc(d.name) + '"></td>' +
           '<td><select data-ds="' + d.id + '">' + ['MDR', 'WFM'].map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
-          '<td>' + times('sea') + '</td><td>' + times('port') + '</td>' +
-          '<td><input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="sea" value="' + (d.target.sea || '') + '"></td><td><input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="port" value="' + (d.target.port || '') + '"></td>' +
+          M.KINDS.map(function (k) { return '<td>' + times(k) + '</td>'; }).join('') +
+          '<td><div class="tgts">' + M.KINDS.map(function (k) { return '<input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="' + k + '" value="' + ((d.target || {})[k] || '') + '" title="Target on ' + kindWord(k) + 's"' + (on[k] === false ? ' disabled' : '') + '>'; }).join('') + '</div></td>' +
           '<td><select data-dh="' + d.id + '"><option value="0"' + (!d.half ? ' selected' : '') + '>Either half</option><option value="1"' + (d.half === 1 ? ' selected' : '') + '>Left half</option><option value="2"' + (d.half === 2 ? ' selected' : '') + '>Right half</option></select></td>' +
           '<td style="text-align:center"><input type="checkbox" data-dst="' + d.id + '"' + (d.stations ? ' checked' : '') + ' title="Station chart for this duty"></td>' +
           '<td class="row-actions"><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="-1" title="Up"' + (i ? '' : ' disabled') + '>↑</button><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="1" title="Down"' + (i < ds.length - 1 ? '' : ' disabled') + '>↓</button><button class="sbtn danger" type="button" data-deld="' + d.id + '" title="Delete">×</button></td></tr>';
@@ -1278,7 +1290,7 @@
     if (act === 'addskill') { var nv = $('#tplSkill').value, gv = $('#tplSkillGroup').value; if (!nv.trim()) { $('#tplSkill').focus(); return; } change(function () { M.addSkill(S, nv, gv); }); return; }
     if (act === 'resetskills') { var nb = 0; change(function () { M.defaultSkills().forEach(function (k) { if (!(S.skills || []).some(function (x) { return x.name.toLowerCase() === k.name.toLowerCase(); })) { M.addSkill(S, k.name, k.group); nb++; } }); }); toast(nb ? nb + ' preset skill' + (nb > 1 ? 's' : '') + ' put back.' : 'Every preset skill is in the list.'); return; }
     if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
-    if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = { id: id, name: 'NEW DUTY', sheet: 'MDR', ranges: { sea: [], port: [] }, target: { sea: 0, port: 0 }, order: M.dutyList(S).length, half: 0 }; }); return; }
+    if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = M.newDuty(id, 'NEW DUTY', 'MDR', M.dutyList(S).length); }); return; }
     if (act === 'addcrew') {
       var nm = prompt('Name, written as "Surname, Given names":'); if (!nm || !nm.trim()) return;
       change(function () { var id = M.rid('c'); S.crew[id] = { id: id, name: N.display(nm.trim()), fromList: false, active: true, notes: '', daysOff: [], aliases: [] }; }); return;
@@ -1369,10 +1381,16 @@
     if (t.hasAttribute('data-ds')) { var d2 = t.getAttribute('data-ds'); change(function () { S.duties[d2].sheet = t.value; }); return; }
     if (t.hasAttribute('data-dh')) { var d3 = t.getAttribute('data-dh'); change(function () { S.duties[d3].half = +t.value; }); return; }
     if (t.hasAttribute('data-tg')) { var d4 = t.getAttribute('data-tg'), k4 = t.getAttribute('data-kind'); change(function () { S.duties[d4].target[k4] = Math.max(0, parseInt(t.value, 10) || 0); }); return; }
+    if (t.hasAttribute('data-don')) {
+      var d6 = t.getAttribute('data-don'), k6 = t.getAttribute('data-kind');
+      change(function () { var dd = S.duties[d6]; dd.on = dd.on || M.onFrom(dd.ranges); dd.on[k6] = t.checked; });
+      if (t.checked && !(S.duties[d6].ranges[k6] || []).length) toast('Now write its times for ' + kindWord(k6) + 's.');
+      return;
+    }
     if (t.hasAttribute('data-dt')) {
       var d5 = t.getAttribute('data-dt'), k5 = t.getAttribute('data-kind'), rs = T.parseRanges(t.value);
       if (t.value.trim() && !rs.length) { toast('Could not read those times. Write them like 06:30-10:30 & 11:30-14:00.'); t.value = T.rangesText(S.duties[d5].ranges[k5]); return; }
-      change(function () { S.duties[d5].ranges[k5] = rs; }); return;
+      change(function () { var dd = S.duties[d5]; dd.ranges[k5] = rs; if (rs.length && dd.on) dd.on[k5] = true; }); return;
     }
     if (t.hasAttribute('data-sheet')) { var k = t.getAttribute('data-sheet'); change(function () { S.settings.sheets[k] = t.value; }); return; }
     if (t.hasAttribute('data-slot')) {

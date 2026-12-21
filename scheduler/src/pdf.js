@@ -222,9 +222,9 @@
     o.push({ t: 'text', x: x0, y: y + 3.2, s: 7.5, f: 'InterBold', c: '#0c7a8c', v: 'CREW SCHEDULE', cs: 0.5 });
     o.push({ t: 'text', x: x0, y: y + 12, s: 20, f: 'InterBold', c: NAVY, v: sheet.title + (n > 1 ? '  (' + (i + 1) + '/' + n + ')' : '') });
     o.push({ t: 'text', x: x1, y: y + 9, s: 15, f: 'InterBold', c: NAVY, v: longDate(iso), a: 'right' });
-    var pill = (day.kind === 'port' ? 'PORT DAY' : 'SEA DAY') + (day.port ? '  ·  ' + day.port.toUpperCase() : '');
+    var pill = ({ port: 'PORT DAY', turn: 'TURNAROUND DAY' }[day.kind] || 'SEA DAY') + (day.port ? '  ·  ' + day.port.toUpperCase() : '');
     var pw = meas(pill, 'InterSemi', 8) + 6;
-    o.push({ t: 'rect', x: x1 - pw, y: y + 11.6, w: pw, h: 5.2, r: 2.6, fill: day.kind === 'port' ? '#1d6b3a' : '#1d4f7a' });
+    o.push({ t: 'rect', x: x1 - pw, y: y + 11.6, w: pw, h: 5.2, r: 2.6, fill: { port: '#1d6b3a', turn: '#8a4b0f' }[day.kind] || '#1d4f7a' });
     o.push({ t: 'text', x: x1 - pw / 2, y: y + 15.3, s: 8, f: 'InterSemi', c: '#ffffff', v: pill, a: 'center' });
     o.push({ t: 'line', x1: x0, y1: y + HEAD_H - 2.5, x2: x1, y2: y + HEAD_H - 2.5, c: NAVY, lw: 0.5 });
     var fy = PAGE.h - PAGE.m;

@@ -540,4 +540,45 @@ test('crew list: filter by position, remembered after a reload', async () => {
   await page.check('#onlyFree');
 });
 
+test('turnaround day: tick the kinds of day a duty runs on in Templates; a turnaround day leaves the others off', async () => {
+  await page.click('[data-tab="templates"]');
+  let S = await state();
+  const water = Object.values(S.duties).find(d => d.name === 'SHORESIDE WATER STATION');
+  assert.strictEqual(await page.locator('input[data-don="' + water.id + '"][data-kind="sea"]').isChecked(), false);
+  assert.ok(await page.locator('input[data-dt="' + water.id + '"][data-kind="sea"]').isDisabled());
+  /* water station: port days only */
+  await page.locator('input[data-don="' + water.id + '"][data-kind="turn"]').uncheck();
+  /* a duty for turnaround days only */
+  await page.click('[data-act="addduty"]');
+  S = await state();
+  const nd = Object.values(S.duties).find(d => d.name === 'NEW DUTY');
+  await page.fill('input[data-dn="' + nd.id + '"]', 'WHEELCHAIR ASSISTANCE'); await page.press('input[data-dn="' + nd.id + '"]', 'Tab');
+  await page.locator('input[data-don="' + nd.id + '"][data-kind="sea"]').uncheck();
+  await page.locator('input[data-don="' + nd.id + '"][data-kind="port"]').uncheck();
+  await page.fill('input[data-dt="' + nd.id + '"][data-kind="turn"]', '07:00-10:30'); await page.press('input[data-dt="' + nd.id + '"][data-kind="turn"]', 'Tab');
+  await page.locator('#tab-templates table.grid').first().screenshot({ path: path.join(SHOTS, 'templates-kinds.png') });
+  S = await state();
+  const wc = S.duties[nd.id];
+  assert.deepStrictEqual(wc.on, { sea: false, port: false, turn: true });
+  assert.deepStrictEqual(wc.ranges.turn, [[420, 630]]);
+  assert.strictEqual(S.duties[water.id].on.turn, false);
+  /* a turnaround day */
+  await page.click('[data-tab="board"]');
+  await page.fill('#dayPick', '2026-12-28'); await page.dispatchEvent('#dayPick', 'change');
+  await page.waitForSelector('#empty:not([hidden])');
+  await page.selectOption('#ndKind', 'turn');
+  await page.selectOption('#ndFrom', '');
+  await page.click('[data-act="makeday"]');
+  await page.waitForSelector('#dayPill.turn');
+  assert.match(await page.locator('#dayPill').innerText(), /Turnaround/);
+  const lines = await page.locator('.dline .dn .t').allInnerTexts();
+  assert.ok(lines.includes('WHEELCHAIR ASSISTANCE'), lines.join(' | '));
+  assert.ok(!lines.some(l => l.startsWith('SHORESIDE')), 'water station is off on turnaround days');
+  await page.screenshot({ path: path.join(SHOTS, 'turnaround.png') });
+  /* on a sea day the wheelchair duty is not there */
+  await page.fill('#dayPick', '2026-12-07'); await page.dispatchEvent('#dayPick', 'change');
+  await page.waitForSelector('#dayPill.sea');
+  assert.ok(!(await page.locator('.dline .dn .t').allInnerTexts()).includes('WHEELCHAIR ASSISTANCE'));
+});
+
 test('no script errors', () => { assert.deepStrictEqual(errors, []); });

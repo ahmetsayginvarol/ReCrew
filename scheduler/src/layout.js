@@ -29,7 +29,7 @@
     M.dutyList(S).forEach(function (d) {
       var as = day.assigns.filter(function (a) { return a.duty === d.id && S.crew[a.crew]; });
       if (!as.length) return;
-      var dr = d.ranges[day.kind] || [];
+      var dr = M.hours(d, day.kind);
       /* the header shows the duty's own hours; when nobody keeps them, the hours most people have */
       var hdr = dr.length ? dr : as[0].ranges;
       var leads = as.filter(function (a) { return a.lead; }), crew = as.filter(function (a) { return !a.lead; });
@@ -62,7 +62,7 @@
     order.sort(function (a, b) { return (a === 'MDR' ? 0 : 1) - (b === 'MDR' ? 0 : 1) || a.localeCompare(b); });
     return order.map(function (sh) {
       var gs = bySheet[sh], halves = split(gs);
-      return { sheet: sh, title: (S.settings.sheets && S.settings.sheets[sh]) || sh, date: T.dateText(iso, true), kind: day.kind === 'port' ? 'PORT DAY' : 'SEA DAY', port: day.port || '',
+      return { sheet: sh, title: (S.settings.sheets && S.settings.sheets[sh]) || sh, date: T.dateText(iso, true), kind: { port: 'PORT DAY', turn: 'TURNAROUND DAY' }[day.kind] || 'SEA DAY', port: day.port || '',
         halves: halves, lines: Math.max(lines(halves[0]), lines(halves[1])) };
     });
   }

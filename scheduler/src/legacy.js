@@ -96,7 +96,7 @@
     if (subs.length && ROLE_ONLY.test(canon(name.replace(/\([^)]*\)/g, ' ')))) {
       also.unshift(name); name = clean(subs[0]); key = canon(name); text = title + ' ' + subs[0];
     } else if (!own.length) text = [title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ');
-    var both = { sea: T.parseRanges(text, 'sea'), port: T.parseRanges(text, 'port') };
+    var both = { sea: T.parseRanges(text, 'sea'), port: T.parseRanges(text, 'port'), turn: T.parseRanges(text, 'turn') };
     var ranges = both[kind], start = ranges.length ? ranges[0][0] : startOf(text);
     var chart = (res.charts || {})[b.key] || null;
     var entries = res.entries.filter(function (e) { return e.blockKey === b.key; }).map(function (e) {
@@ -189,7 +189,7 @@
 
   function makeRow(g, c, i, n, base) {
     var b0 = c[0].b, st = firstStart(c), row = { key: g + '|' + i, sheet: b0.sheet, canon: b0.canon, name: base + (n > 1 && st < 9999 ? ' ' + T.fmt(st) : ''), base: base, part: i, parts: n,
-      titles: [], also: [], blocks: c, days: {}, people: 0, chart: false, votes: { sea: {}, port: {} }, starts: { sea: {}, port: {} }, both: null, split: false };
+      titles: [], also: [], blocks: c, days: {}, people: 0, chart: false, votes: { sea: {}, port: {}, turn: {} }, starts: { sea: {}, port: {}, turn: {} }, both: null, split: false };
     c.forEach(function (x) {
       var b = x.b, k = x.day.kind;
       if (row.titles.indexOf(b.title) < 0) row.titles.push(b.title);
@@ -204,8 +204,8 @@
       });
     });
     row.nDays = Object.keys(row.days).length;
-    row.hours = { sea: mode(row.votes.sea), port: mode(row.votes.port) };
-    var h = row.hours.port || row.hours.sea;
+    row.hours = { sea: mode(row.votes.sea), port: mode(row.votes.port), turn: mode(row.votes.turn) };
+    var h = row.hours.port || row.hours.turn || row.hours.sea;
     if (n > 1 && h && h.length) row.name = base + ' ' + T.fmt(h[0][0]);
     return row;
   }
@@ -221,10 +221,10 @@
     var duties = M.dutyList(S), mem = (S.legacy && S.legacy.map) || [];
     var stationDuties = duties.filter(function (d) { return d.stations && d.sheet === 'MDR'; });
     var claimed = {};
-    var rowHours = function (r) { return r.hours.port || r.hours.sea || []; };
+    var rowHours = function (r) { return r.hours.port || r.hours.turn || r.hours.sea || []; };
     var bestBy = function (list, r) {
       var h = rowHours(r), top = null, sc = -1;
-      list.forEach(function (d) { var s = h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea)) : 0; if (s > sc) { sc = s; top = d; } });
+      list.forEach(function (d) { var s = h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea), overlap(h, d.ranges.turn || [])) : 0; if (s > sc) { sc = s; top = d; } });
       return { d: top, s: sc };
     };
     var sameName = function (r) {
@@ -238,7 +238,7 @@
       if (r.parts < 2 || done[r.sheet + '|' + r.canon]) return;
       done[r.sheet + '|' + r.canon] = 1;
       var parts = rows.filter(function (x) { return x.sheet === r.sheet && x.canon === r.canon && !x.chart; }), pairs = [];
-      sameName(r).forEach(function (d) { parts.forEach(function (x) { var h = rowHours(x); pairs.push({ r: x, d: d, s: h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea)) : 0 }); }); });
+      sameName(r).forEach(function (d) { parts.forEach(function (x) { var h = rowHours(x); pairs.push({ r: x, d: d, s: h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea), overlap(h, d.ranges.turn || [])) : 0 }); }); });
       pairs.sort(function (a, b) { return b.s - a.s; });
       var usedD = {};
       pairs.forEach(function (p) { if (p.s >= 0.5 && !byName[p.r.key] && !usedD[p.d.id]) { byName[p.r.key] = p.d.id; usedD[p.d.id] = 1; claimed[p.d.id] = 1; } });
@@ -278,9 +278,9 @@
     P.rows.forEach(function (r) {
       var t = map[r.key] || r.suggest;
       if (t === 'skip') return;
-      if (t === 'new') { fresh.push(newHours(r)); return; }
-      var a = agg[t] = agg[t] || { votes: { sea: {}, port: {} }, starts: { sea: {}, port: {} }, days: { sea: {}, port: {} } };
-      ['sea', 'port'].forEach(function (k) {
+      if (t === 'new') { fresh.push(newHours(r, P)); return; }
+      var a = agg[t] = agg[t] || { votes: { sea: {}, port: {}, turn: {} }, starts: { sea: {}, port: {}, turn: {} }, days: { sea: {}, port: {}, turn: {} } };
+      M.KINDS.forEach(function (k) {
         Object.keys(r.votes[k]).forEach(function (x) { a.votes[k][x] = (a.votes[k][x] || 0) + r.votes[k][x]; });
         Object.keys(r.starts[k]).forEach(function (x) { a.starts[k][x] = (a.starts[k][x] || 0) + r.starts[k][x]; });
       });
@@ -289,8 +289,8 @@
     var changes = [];
     Object.keys(agg).forEach(function (id) {
       var d = S.duties[id], a = agg[id]; if (!d) return;
-      ['sea', 'port'].forEach(function (k) {
-        var now = d.ranges[k] || [], v = a.votes[k], of = sum(v), nd = Object.keys(a.days[k]).length;
+      M.KINDS.forEach(function (k) {
+        var now = M.hours(d, k), v = a.votes[k], of = sum(v), nd = Object.keys(a.days[k]).length;
         var top = mode(v);
         if (top) {
           if (M.sameRanges(top, now)) return;
@@ -312,20 +312,26 @@
   }
   function lastChart(d) { var c = null; d.blocks.forEach(function (b) { if (b.chart) c = b.chart; }); return c; }
   function sum(v) { return Object.keys(v).reduce(function (a, x) { return a + v[x]; }, 0); }
-  function newHours(r) {
-    var seen = { sea: r.hours.sea, port: r.hours.port }, guessed = false;
-    ['sea', 'port'].forEach(function (k) {
+  /* a new duty's hours on each kind of day, and the kinds it runs on: a kind of day the files have but
+     where the duty never appears is left unticked ("Water Station" on port days only) */
+  function newHours(r, P) {
+    var seen = { sea: r.hours.sea, port: r.hours.port, turn: r.hours.turn }, guessed = false, had = {}, on = {};
+    (P ? P.days : []).forEach(function (d) { had[d.kind] = 1; });
+    M.KINDS.forEach(function (k) {
       if (seen[k]) return;
       var st = r.starts[k], s0 = null;
       Object.keys(st).forEach(function (x) { if (s0 === null || st[x] > st[s0]) s0 = x; });
       if (s0 !== null) { seen[k] = [[+s0, +s0 + 240]]; guessed = true; }
     });
-    /* a kind of day not in the files: the heading's own hours for it, or the same as the other kind */
-    ['sea', 'port'].forEach(function (k) {
-      var o = k === 'sea' ? 'port' : 'sea';
-      if (!seen[k]) seen[k] = r.split && r.both ? r.both[k] : (seen[o] || []);
+    var worked = {};
+    M.KINDS.forEach(function (k) { worked[k] = !!seen[k] || r.blocks.some(function (x) { return x.day.kind === k; }); });
+    /* a kind of day not in the files: the heading's own hours for it, or those of the nearest kind */
+    var NEAR = { sea: ['port', 'turn'], port: ['turn', 'sea'], turn: ['port', 'sea'] };
+    M.KINDS.forEach(function (k) {
+      if (!seen[k]) seen[k] = r.split && r.both && r.both[k].length ? r.both[k] : (seen[NEAR[k][0]] || seen[NEAR[k][1]] || []);
+      on[k] = worked[k] || !had[k];
     });
-    return { rowKey: r.key, name: r.name, sheet: r.sheet, ranges: seen, guessed: guessed, stations: r.chart };
+    return { rowKey: r.key, name: r.name, sheet: r.sheet, ranges: seen, on: on, guessed: guessed, stations: r.chart };
   }
 
   /* ---- doing it ---- */
@@ -345,7 +351,7 @@
       while (taken[f.sheet + '|' + nm]) nm = f.name + ' ' + n++;
       taken[f.sheet + '|' + nm] = 1;
       var id = M.rid('d');
-      S.duties[id] = { id: id, name: nm, sheet: f.sheet, ranges: { sea: f.ranges.sea, port: f.ranges.port }, target: { sea: 0, port: 0 }, order: 1e6, half: 0, stations: !!f.stations };
+      S.duties[id] = { id: id, name: nm, sheet: f.sheet, ranges: { sea: f.ranges.sea, port: f.ranges.port, turn: f.ranges.turn }, on: f.on, target: { sea: 0, port: 0, turn: 0 }, order: 1e6, half: 0, stations: !!f.stations };
       made[f.rowKey] = id; out.newDuties.push(nm);
     });
     var rowOf = {};
@@ -363,14 +369,16 @@
     /* template hours: the files' most common hours, unless the manager kept ours */
     H.changes.forEach(function (c) {
       if (c.how !== 'set' && (decide.keep || {})[c.key]) return;
-      S.duties[c.dutyId].ranges[c.kind] = c.files.map(function (r) { return r.slice(); });
+      var dd = S.duties[c.dutyId];
+      dd.ranges[c.kind] = c.files.map(function (r) { return r.slice(); });
+      dd.on = dd.on || M.onFrom(dd.ranges); dd.on[c.kind] = true;   /* worked on that kind of day in the files */
       out.updated.push(c.name + ' (' + c.kind + ')');
     });
 
     /* what was chosen is remembered for the next files */
     S.legacy = S.legacy || { map: [] };
     P.rows.forEach(function (r) {
-      var t = r.target || 'skip', h = r.hours.port || r.hours.sea || [];
+      var t = r.target || 'skip', h = r.hours.port || r.hours.turn || r.hours.sea || [];
       S.legacy.map = S.legacy.map.filter(function (x) { return !(x.sheet === r.sheet && x.canon === r.canon && (!x.ranges.length || !h.length || overlap(x.ranges, h) >= 0.5)); });
       S.legacy.map.push({ sheet: r.sheet, canon: r.canon, ranges: h, target: t });
     });
@@ -397,7 +405,7 @@
       var seen = {};
       d.blocks.forEach(function (b) {
         var r = rowOf[d.key + '|' + b.key], id = r && r.target; if (!id || !S.duties[id]) return;
-        var tpl = S.duties[id].ranges[d.kind] || [];
+        var tpl = M.hours(S.duties[id], d.kind);
         b.entries.forEach(function (e) {
           var cid = idOf[e.name]; if (!cid) return;
           var k = cid + '|' + id; if (seen[k]) return; seen[k] = 1;

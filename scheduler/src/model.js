@@ -3,8 +3,8 @@
  * State (saved whole in IndexedDB, and as a JSON backup):
  *   crew     {id: {id, empNo, name, position, department, signOn, signOff, cabin, nationality,
  *                  fromList, active, notes, daysOff:[iso], aliases:[name key], dinner?: bool}}
- *   duties   {id: {id, name, sheet, ranges: {sea: [[s,e]..], port: [[s,e]..]}, target: {sea, port}, order, half}}
- *   days     {iso: {iso, kind: 'sea'|'port', port, assigns: [{id, crew, duty, ranges, lead, note}], dinner: {crewId: bool}, overrides: []}}
+ *   duties   {id: {id, name, sheet, ranges: {sea|port|turn: [[s,e]..]}, on: {sea|port|turn: bool}, target: {sea, port, turn}, order, half}}
+ *   days     {iso: {iso, kind: 'sea'|'port'|'turn', port, assigns: [{id, crew, duty, ranges, lead, note}], dinner: {crewId: bool}, overrides: []}}
  *   skills   [{id, name, group}] the skills offered on the crew card; a person's are crew[id].skills: [skill id]
  *   stations [{id, label, tables, tint}] the MDR station chart as printed (ST # | tables | two names)
  *   day.stations {dutyId: {stationId: {closed, crew: [crewId|null, crewId|null]}}} for duties marked "stations"
@@ -24,6 +24,13 @@
 
   /* Duties as written on board (Dec 2026 schedules). The MDR times are a starting point to edit in Templates;
      the WFM ones are taken from the real headers. A duty with no times for a kind of day does not run then. */
+  /* kinds of day. A turnaround day is a port day where guests leave and new ones board. */
+  var KINDS = ['sea', 'port', 'turn'];
+  var KIND_NAME = { sea: 'Sea day', port: 'Port day', turn: 'Turnaround day' };
+  function onFrom(rs) { var o = {}; KINDS.forEach(function (k) { o[k] = !!(rs[k] || []).length; }); return o; }
+  /* the hours a duty runs on a kind of day: none when it is not ticked for that kind */
+  function hours(d, kind) { if (!d) return []; if (d.on && d.on[kind] === false) return []; return (d.ranges && d.ranges[kind]) || []; }
+  function newDuty(id, name, sheet, order) { return { id: id, name: name, sheet: sheet, ranges: { sea: [], port: [], turn: [] }, on: { sea: true, port: true, turn: true }, target: { sea: 0, port: 0, turn: 0 }, order: order, half: 0 }; }
   function defaultDuties() {
     var list = [
       ['BREAKFAST MDR OPENING', 'MDR', '06:30-10:30', '05:30-09:30'],
@@ -40,7 +47,8 @@
     var out = {};
     list.forEach(function (d, i) {
       var id = 'd' + (i + 1);
-      out[id] = { id: id, name: d[0], sheet: d[1], ranges: { sea: R(d[2]), port: R(d[3]) }, target: { sea: 0, port: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' || d[0] === 'LUNCH MDR' };
+      var rs = { sea: R(d[2]), port: R(d[3]), turn: R(d[3]) };
+      out[id] = { id: id, name: d[0], sheet: d[1], ranges: rs, on: onFrom(rs), target: { sea: 0, port: 0, turn: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' || d[0] === 'LUNCH MDR' };
     });
     return out;
   }
@@ -137,13 +145,22 @@
       Object.keys(L0).forEach(function (k) { if (L0[k] !== '') kept[k] = L0[k]; });
       S.master.learned = kept; S.master.learnV = 2;
     }
+    /* turnaround days (Dec 2026): a duty gets the port day's hours for them, and ticks for the kinds it runs on */
+    Object.keys(S.duties).forEach(function (k) {
+      var d = S.duties[k];
+      d.ranges = d.ranges || {}; d.target = d.target || {};
+      KINDS.forEach(function (x) { if (!d.ranges[x]) d.ranges[x] = []; });
+      if (d.ranges.turn === undefined || (!d.on && !d.ranges.turn.length)) d.ranges.turn = (d.ranges.port || []).map(function (r) { return r.slice(); });
+      if (d.target.turn === undefined) d.target.turn = d.target.port || 0;
+      if (!d.on) d.on = onFrom(d.ranges);
+    });
     S.version = VERSION;
     return S;
   }
 
   /* ---- reading the state ---- */
   function dutyList(S) { return Object.keys(S.duties).map(function (k) { return S.duties[k]; }).sort(function (a, b) { return a.order - b.order; }); }
-  function dutyRanges(S, dutyId, kind) { var d = S.duties[dutyId]; return d ? (d.ranges[kind] || []) : []; }
+  function dutyRanges(S, dutyId, kind) { return hours(S.duties[dutyId], kind); }
   function crewList(S, all) {
     return Object.keys(S.crew).map(function (k) { return S.crew[k]; }).filter(function (p) { return all || p.active !== false; })
       .sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -181,7 +198,7 @@
   /* ---- the station chart of a duty on a day ---- */
   function stationDuties(S, iso) {
     var day = S.days[iso]; if (!day) return [];
-    return dutyList(S).filter(function (d) { return d.stations && ((d.ranges[day.kind] || []).length || day.assigns.some(function (a) { return a.duty === d.id; })); });
+    return dutyList(S).filter(function (d) { return d.stations && (hours(d, day.kind).length || day.assigns.some(function (a) { return a.duty === d.id; })); });
   }
   /* rows of the chart, with only people who are on that duty today; and who on the duty has no station */
   function chart(S, iso, dutyId) {
@@ -349,7 +366,7 @@
       var p = S.crew[cid], av = available(S, p, iso);
       if (!av.ok) { out.skipped.push({ crew: cid, why: av.why }); return; }
       if (day.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; })) { out.skipped.push({ crew: cid, why: 'already' }); return; }
-      if (!(d.ranges[day.kind] || []).length) { out.skipped.push({ crew: cid, why: 'notimes' }); return; }
+      if (!hours(d, day.kind).length) { out.skipped.push({ crew: cid, why: 'notimes' }); return; }
       addAssign(S, iso, cid, dutyId); out.added.push(cid);
     });
     return out;
@@ -413,7 +430,7 @@
     var v = S.settings.view, out = {};
     if (!day) return out;
     dutyList(S).forEach(function (d) {
-      var dr = d.ranges[day.kind] || [], used = day.assigns.some(function (a) { return a.duty === d.id; });
+      var dr = hours(d, day.kind), used = day.assigns.some(function (a) { return a.duty === d.id; });
       if (!dr.length && !used) return;
       var tgt = (d.target && d.target[day.kind]) || 0, slots = [];
       for (var t = v.from; t < v.to; t += slot) {
@@ -445,7 +462,7 @@
         if (!av.ok) { skipped.push({ crew: a.crew, why: av.why }); return; }
         if (!S.duties[a.duty]) return;
         var own = !sameRanges(a.ranges, dutyRanges(S, a.duty, src.kind));
-        if (!own && !dutyRanges(S, a.duty, kind).length) { skipped.push({ crew: a.crew, why: 'duty not on this day' }); return; }
+        if (!dutyRanges(S, a.duty, kind).length && (!own || (S.duties[a.duty].on || {})[kind] === false)) { skipped.push({ crew: a.crew, why: 'duty not on this day' }); return; }
         var n = addAssign(S, iso, a.crew, a.duty, own ? a.ranges : null);
         n.lead = a.lead; n.note = a.note;
       });
@@ -460,6 +477,7 @@
   function kindOf(meta) {
     meta = meta || {};
     var sea = meta.sea || '';
+    if (/turn\s*-?\s*around|embark/i.test(sea)) return 'turn';
     if (/port|tender/i.test(sea)) return 'port';
     if (/sea/i.test(sea)) return 'sea';
     return meta.dayKind || (meta.port ? 'port' : '');
@@ -563,11 +581,11 @@
     var prev = -1;
     plan.groups.forEach(function (g, i) {
       var nd = plan.newDuties.filter(function (x) { return x.id === g.dutyId; })[0];
-      if (nd && !S.duties[nd.id]) S.duties[nd.id] = { id: nd.id, name: nd.name, sheet: nd.sheet, ranges: { sea: nd.both.sea, port: nd.both.port }, target: { sea: 0, port: 0 }, order: prev + (i + 1) / 1000, half: 0, stations: !!nd.stations };
+      if (nd && !S.duties[nd.id]) S.duties[nd.id] = { id: nd.id, name: nd.name, sheet: nd.sheet, ranges: { sea: nd.both.sea, port: nd.both.port, turn: nd.both.port }, on: onFrom({ sea: nd.both.sea, port: nd.both.port, turn: nd.both.port }), target: { sea: 0, port: 0, turn: 0 }, order: prev + (i + 1) / 1000, half: 0, stations: !!nd.stations };
       if (S.duties[g.dutyId]) prev = S.duties[g.dutyId].order;
     });
     dutyList(S).forEach(function (d, k) { d.order = k; });
-    plan.groups.forEach(function (g) { var d = S.duties[g.dutyId]; if (d && !d.ranges[plan.kind].length && g.ranges.length) d.ranges[plan.kind] = g.ranges; });
+    plan.groups.forEach(function (g) { var d = S.duties[g.dutyId]; if (d && !(d.ranges[plan.kind] || []).length && g.ranges.length) { d.ranges[plan.kind] = g.ranges; if (d.on) d.on[plan.kind] = true; } });
     var idOf = {};
     Object.keys(plan.names).forEach(function (nm) {
       var x = plan.names[nm], m = x.match, pick = (decide || {})[nm];
@@ -620,7 +638,7 @@
     });
   }
 
-  var api = { VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };

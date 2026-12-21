@@ -27,7 +27,7 @@ input,select,textarea{font:inherit;color:inherit}
 .daynav input{height:34px;border-radius:7px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;padding:0 8px;color-scheme:dark}
 .ibtn{width:34px;height:34px;border-radius:7px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;font-size:20px;line-height:1}
 .daypill{height:34px;padding:0 12px;border-radius:999px;border:0;background:rgba(255,255,255,.12);color:#fff;font-weight:600;white-space:nowrap}
-.daypill.port{background:#1d6b3a}.daypill.sea{background:#1d4f7a}
+.daypill.port{background:#1d6b3a}.daypill.sea{background:#1d4f7a}.daypill.turn{background:#8a4b0f}
 .tabs{display:flex;gap:2px;margin-left:8px}
 .tabs button{height:54px;padding:0 12px;border:0;background:none;color:#b9c8d4;border-bottom:3px solid transparent}
 .tabs button.on{color:#fff;border-bottom-color:#5fd0e0}
@@ -301,6 +301,14 @@ tr.lgoff td{opacity:.45}
 #lgForm .list > div > span{min-width:240px}
 #lgForm .list select{max-width:340px;flex:none}
 .linkbtn{border:0;background:none;color:var(--accent,#0c7a8c);text-decoration:underline;cursor:pointer;padding:0;font:inherit}
+
+/* templates: a column per kind of day, with its Active tick */
+.kday{display:flex;flex-direction:column;gap:3px;min-width:140px}
+.kday .kon{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}
+.kday.off input[type=text]{background:#f3f4f6;color:#9aa3ad}
+.tgts{display:flex;gap:4px}
+table.grid .tgts input[type=number]{width:46px;padding:0 4px}
+table.grid .tgts input:disabled{background:#f3f4f6}
 </style>
 </head>
 <body>
@@ -782,7 +790,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   var HEADER_KW = /\b(on duty|service|team|pantry|break|lunch|breakfast|dinner|buffet|w\.?f\.?m|tea ?time|casual|cleaning|dine ?line|reservation|voucher|duty|standby|stby|set-?up|quarantine|hoover|shift)\b/i;
   var ROLE_WORD = /^(jr\.?\s+|junior\s+|assistant\s+|asst\.?\s+|head\s+)?(waiter|waitress|runner|captain|capo|host|hostess|bartender|steward|supervisor|manager|lead|buffet)\b/i;
   var IDX_RE = /^\d{1,3}(\s*\/\s*\d{1,3})?\s*[.)]?$/;   /* 7, 7/8, 7. or 7) */
-  var SEA_RE = /^(at sea|in port|port( day)?|sea day|tender( port)?)\b/i;
+  var SEA_RE = /^(at sea|in port|port( day)?|sea day|tender( port)?|turn ?-?around( day)?)\b/i;
   var FOOTER_RE = /subject to change|discrepanc/i;
 
   var MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
@@ -1519,10 +1527,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* the part of a header that applies to this kind of day: "(SEA DAY 09:00-15:00) (PORT DAY 06:00-12:00)" */
   function forDay(text, kind) {
     var t = String(text || '');
-    if (!/\bsea\s*days?\b/i.test(t) || !/\bport\s*days?\b/i.test(t)) return t;
-    var re = /\b(sea|port)\s*days?\b([^()]*)/gi, m, pick = '';
-    while ((m = re.exec(t))) if (m[1].toLowerCase() === (kind || 'sea')) pick += ' ' + m[2];
-    return pick || t;
+    var kinds = (/\bsea\s*days?\b/i.test(t) ? 1 : 0) + (/\bport\s*days?\b/i.test(t) ? 1 : 0) + (/\bturn\s*-?\s*around\s*days?\b/i.test(t) ? 1 : 0);
+    if (kinds < 2) return t;
+    var re = /\b(sea|port|turn\s*-?\s*around)\s*days?\b([^()]*)/gi, m, got = {};
+    while ((m = re.exec(t))) { var k = /^turn/i.test(m[1]) ? 'turn' : m[1].toLowerCase(); got[k] = (got[k] || '') + ' ' + m[2]; }
+    /* a turnaround day is in port: the port day's hours, unless the header names turnaround days */
+    var want = kind || 'sea';
+    return got[want] || (want === 'turn' && got.port) || t;
   }
 
   var T = '(\\d{1,2})(?:\\s*[:.h]\\s*(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?';
@@ -1553,7 +1564,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* header text without its times, so the same duty is recognised whatever hours it shows */
   function stripTimes(text) {
     var s = String(text || '')
-      .replace(/\(\s*(sea|port)\s*days?[^)]*\)/gi, ' ')
+      .replace(/\(\s*(sea|port|turn\s*-?\s*around)\s*days?[^)]*\)/gi, ' ')
       .replace(COMPACT_RE, ' ')
       .replace(new RegExp(T + SEP + T, 'gi'), ' ')
       .replace(/\b(from|at|till|until)\b\s*(?=[)&@]|$)/gi, ' ')
@@ -2026,8 +2037,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
  * State (saved whole in IndexedDB, and as a JSON backup):
  *   crew     {id: {id, empNo, name, position, department, signOn, signOff, cabin, nationality,
  *                  fromList, active, notes, daysOff:[iso], aliases:[name key], dinner?: bool}}
- *   duties   {id: {id, name, sheet, ranges: {sea: [[s,e]..], port: [[s,e]..]}, target: {sea, port}, order, half}}
- *   days     {iso: {iso, kind: 'sea'|'port', port, assigns: [{id, crew, duty, ranges, lead, note}], dinner: {crewId: bool}, overrides: []}}
+ *   duties   {id: {id, name, sheet, ranges: {sea|port|turn: [[s,e]..]}, on: {sea|port|turn: bool}, target: {sea, port, turn}, order, half}}
+ *   days     {iso: {iso, kind: 'sea'|'port'|'turn', port, assigns: [{id, crew, duty, ranges, lead, note}], dinner: {crewId: bool}, overrides: []}}
  *   skills   [{id, name, group}] the skills offered on the crew card; a person's are crew[id].skills: [skill id]
  *   stations [{id, label, tables, tint}] the MDR station chart as printed (ST # | tables | two names)
  *   day.stations {dutyId: {stationId: {closed, crew: [crewId|null, crewId|null]}}} for duties marked "stations"
@@ -2047,6 +2058,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   /* Duties as written on board (Dec 2026 schedules). The MDR times are a starting point to edit in Templates;
      the WFM ones are taken from the real headers. A duty with no times for a kind of day does not run then. */
+  /* kinds of day. A turnaround day is a port day where guests leave and new ones board. */
+  var KINDS = ['sea', 'port', 'turn'];
+  var KIND_NAME = { sea: 'Sea day', port: 'Port day', turn: 'Turnaround day' };
+  function onFrom(rs) { var o = {}; KINDS.forEach(function (k) { o[k] = !!(rs[k] || []).length; }); return o; }
+  /* the hours a duty runs on a kind of day: none when it is not ticked for that kind */
+  function hours(d, kind) { if (!d) return []; if (d.on && d.on[kind] === false) return []; return (d.ranges && d.ranges[kind]) || []; }
+  function newDuty(id, name, sheet, order) { return { id: id, name: name, sheet: sheet, ranges: { sea: [], port: [], turn: [] }, on: { sea: true, port: true, turn: true }, target: { sea: 0, port: 0, turn: 0 }, order: order, half: 0 }; }
   function defaultDuties() {
     var list = [
       ['BREAKFAST MDR OPENING', 'MDR', '06:30-10:30', '05:30-09:30'],
@@ -2063,7 +2081,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var out = {};
     list.forEach(function (d, i) {
       var id = 'd' + (i + 1);
-      out[id] = { id: id, name: d[0], sheet: d[1], ranges: { sea: R(d[2]), port: R(d[3]) }, target: { sea: 0, port: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' || d[0] === 'LUNCH MDR' };
+      var rs = { sea: R(d[2]), port: R(d[3]), turn: R(d[3]) };
+      out[id] = { id: id, name: d[0], sheet: d[1], ranges: rs, on: onFrom(rs), target: { sea: 0, port: 0, turn: 0 }, order: i, half: 0, stations: d[0] === 'BREAKFAST MDR' || d[0] === 'LUNCH MDR' };
     });
     return out;
   }
@@ -2160,13 +2179,22 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       Object.keys(L0).forEach(function (k) { if (L0[k] !== '') kept[k] = L0[k]; });
       S.master.learned = kept; S.master.learnV = 2;
     }
+    /* turnaround days (Dec 2026): a duty gets the port day's hours for them, and ticks for the kinds it runs on */
+    Object.keys(S.duties).forEach(function (k) {
+      var d = S.duties[k];
+      d.ranges = d.ranges || {}; d.target = d.target || {};
+      KINDS.forEach(function (x) { if (!d.ranges[x]) d.ranges[x] = []; });
+      if (d.ranges.turn === undefined || (!d.on && !d.ranges.turn.length)) d.ranges.turn = (d.ranges.port || []).map(function (r) { return r.slice(); });
+      if (d.target.turn === undefined) d.target.turn = d.target.port || 0;
+      if (!d.on) d.on = onFrom(d.ranges);
+    });
     S.version = VERSION;
     return S;
   }
 
   /* ---- reading the state ---- */
   function dutyList(S) { return Object.keys(S.duties).map(function (k) { return S.duties[k]; }).sort(function (a, b) { return a.order - b.order; }); }
-  function dutyRanges(S, dutyId, kind) { var d = S.duties[dutyId]; return d ? (d.ranges[kind] || []) : []; }
+  function dutyRanges(S, dutyId, kind) { return hours(S.duties[dutyId], kind); }
   function crewList(S, all) {
     return Object.keys(S.crew).map(function (k) { return S.crew[k]; }).filter(function (p) { return all || p.active !== false; })
       .sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -2204,7 +2232,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* ---- the station chart of a duty on a day ---- */
   function stationDuties(S, iso) {
     var day = S.days[iso]; if (!day) return [];
-    return dutyList(S).filter(function (d) { return d.stations && ((d.ranges[day.kind] || []).length || day.assigns.some(function (a) { return a.duty === d.id; })); });
+    return dutyList(S).filter(function (d) { return d.stations && (hours(d, day.kind).length || day.assigns.some(function (a) { return a.duty === d.id; })); });
   }
   /* rows of the chart, with only people who are on that duty today; and who on the duty has no station */
   function chart(S, iso, dutyId) {
@@ -2372,7 +2400,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       var p = S.crew[cid], av = available(S, p, iso);
       if (!av.ok) { out.skipped.push({ crew: cid, why: av.why }); return; }
       if (day.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; })) { out.skipped.push({ crew: cid, why: 'already' }); return; }
-      if (!(d.ranges[day.kind] || []).length) { out.skipped.push({ crew: cid, why: 'notimes' }); return; }
+      if (!hours(d, day.kind).length) { out.skipped.push({ crew: cid, why: 'notimes' }); return; }
       addAssign(S, iso, cid, dutyId); out.added.push(cid);
     });
     return out;
@@ -2436,7 +2464,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var v = S.settings.view, out = {};
     if (!day) return out;
     dutyList(S).forEach(function (d) {
-      var dr = d.ranges[day.kind] || [], used = day.assigns.some(function (a) { return a.duty === d.id; });
+      var dr = hours(d, day.kind), used = day.assigns.some(function (a) { return a.duty === d.id; });
       if (!dr.length && !used) return;
       var tgt = (d.target && d.target[day.kind]) || 0, slots = [];
       for (var t = v.from; t < v.to; t += slot) {
@@ -2468,7 +2496,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         if (!av.ok) { skipped.push({ crew: a.crew, why: av.why }); return; }
         if (!S.duties[a.duty]) return;
         var own = !sameRanges(a.ranges, dutyRanges(S, a.duty, src.kind));
-        if (!own && !dutyRanges(S, a.duty, kind).length) { skipped.push({ crew: a.crew, why: 'duty not on this day' }); return; }
+        if (!dutyRanges(S, a.duty, kind).length && (!own || (S.duties[a.duty].on || {})[kind] === false)) { skipped.push({ crew: a.crew, why: 'duty not on this day' }); return; }
         var n = addAssign(S, iso, a.crew, a.duty, own ? a.ranges : null);
         n.lead = a.lead; n.note = a.note;
       });
@@ -2483,6 +2511,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   function kindOf(meta) {
     meta = meta || {};
     var sea = meta.sea || '';
+    if (/turn\s*-?\s*around|embark/i.test(sea)) return 'turn';
     if (/port|tender/i.test(sea)) return 'port';
     if (/sea/i.test(sea)) return 'sea';
     return meta.dayKind || (meta.port ? 'port' : '');
@@ -2586,11 +2615,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var prev = -1;
     plan.groups.forEach(function (g, i) {
       var nd = plan.newDuties.filter(function (x) { return x.id === g.dutyId; })[0];
-      if (nd && !S.duties[nd.id]) S.duties[nd.id] = { id: nd.id, name: nd.name, sheet: nd.sheet, ranges: { sea: nd.both.sea, port: nd.both.port }, target: { sea: 0, port: 0 }, order: prev + (i + 1) / 1000, half: 0, stations: !!nd.stations };
+      if (nd && !S.duties[nd.id]) S.duties[nd.id] = { id: nd.id, name: nd.name, sheet: nd.sheet, ranges: { sea: nd.both.sea, port: nd.both.port, turn: nd.both.port }, on: onFrom({ sea: nd.both.sea, port: nd.both.port, turn: nd.both.port }), target: { sea: 0, port: 0, turn: 0 }, order: prev + (i + 1) / 1000, half: 0, stations: !!nd.stations };
       if (S.duties[g.dutyId]) prev = S.duties[g.dutyId].order;
     });
     dutyList(S).forEach(function (d, k) { d.order = k; });
-    plan.groups.forEach(function (g) { var d = S.duties[g.dutyId]; if (d && !d.ranges[plan.kind].length && g.ranges.length) d.ranges[plan.kind] = g.ranges; });
+    plan.groups.forEach(function (g) { var d = S.duties[g.dutyId]; if (d && !(d.ranges[plan.kind] || []).length && g.ranges.length) { d.ranges[plan.kind] = g.ranges; if (d.on) d.on[plan.kind] = true; } });
     var idOf = {};
     Object.keys(plan.names).forEach(function (nm) {
       var x = plan.names[nm], m = x.match, pick = (decide || {})[nm];
@@ -2643,7 +2672,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     });
   }
 
-  var api = { VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };
@@ -2682,7 +2711,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     M.dutyList(S).forEach(function (d) {
       var as = day.assigns.filter(function (a) { return a.duty === d.id && S.crew[a.crew]; });
       if (!as.length) return;
-      var dr = d.ranges[day.kind] || [];
+      var dr = M.hours(d, day.kind);
       /* the header shows the duty's own hours; when nobody keeps them, the hours most people have */
       var hdr = dr.length ? dr : as[0].ranges;
       var leads = as.filter(function (a) { return a.lead; }), crew = as.filter(function (a) { return !a.lead; });
@@ -2715,7 +2744,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     order.sort(function (a, b) { return (a === 'MDR' ? 0 : 1) - (b === 'MDR' ? 0 : 1) || a.localeCompare(b); });
     return order.map(function (sh) {
       var gs = bySheet[sh], halves = split(gs);
-      return { sheet: sh, title: (S.settings.sheets && S.settings.sheets[sh]) || sh, date: T.dateText(iso, true), kind: day.kind === 'port' ? 'PORT DAY' : 'SEA DAY', port: day.port || '',
+      return { sheet: sh, title: (S.settings.sheets && S.settings.sheets[sh]) || sh, date: T.dateText(iso, true), kind: { port: 'PORT DAY', turn: 'TURNAROUND DAY' }[day.kind] || 'SEA DAY', port: day.port || '',
         halves: halves, lines: Math.max(lines(halves[0]), lines(halves[1])) };
     });
   }
@@ -3046,9 +3075,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     o.push({ t: 'text', x: x0, y: y + 3.2, s: 7.5, f: 'InterBold', c: '#0c7a8c', v: 'CREW SCHEDULE', cs: 0.5 });
     o.push({ t: 'text', x: x0, y: y + 12, s: 20, f: 'InterBold', c: NAVY, v: sheet.title + (n > 1 ? '  (' + (i + 1) + '/' + n + ')' : '') });
     o.push({ t: 'text', x: x1, y: y + 9, s: 15, f: 'InterBold', c: NAVY, v: longDate(iso), a: 'right' });
-    var pill = (day.kind === 'port' ? 'PORT DAY' : 'SEA DAY') + (day.port ? '  ·  ' + day.port.toUpperCase() : '');
+    var pill = ({ port: 'PORT DAY', turn: 'TURNAROUND DAY' }[day.kind] || 'SEA DAY') + (day.port ? '  ·  ' + day.port.toUpperCase() : '');
     var pw = meas(pill, 'InterSemi', 8) + 6;
-    o.push({ t: 'rect', x: x1 - pw, y: y + 11.6, w: pw, h: 5.2, r: 2.6, fill: day.kind === 'port' ? '#1d6b3a' : '#1d4f7a' });
+    o.push({ t: 'rect', x: x1 - pw, y: y + 11.6, w: pw, h: 5.2, r: 2.6, fill: { port: '#1d6b3a', turn: '#8a4b0f' }[day.kind] || '#1d4f7a' });
     o.push({ t: 'text', x: x1 - pw / 2, y: y + 15.3, s: 8, f: 'InterSemi', c: '#ffffff', v: pill, a: 'center' });
     o.push({ t: 'line', x1: x0, y1: y + HEAD_H - 2.5, x2: x1, y2: y + HEAD_H - 2.5, c: NAVY, lw: 0.5 });
     var fy = PAGE.h - PAGE.m;
@@ -3460,7 +3489,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (subs.length && ROLE_ONLY.test(canon(name.replace(/\([^)]*\)/g, ' ')))) {
       also.unshift(name); name = clean(subs[0]); key = canon(name); text = title + ' ' + subs[0];
     } else if (!own.length) text = [title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ');
-    var both = { sea: T.parseRanges(text, 'sea'), port: T.parseRanges(text, 'port') };
+    var both = { sea: T.parseRanges(text, 'sea'), port: T.parseRanges(text, 'port'), turn: T.parseRanges(text, 'turn') };
     var ranges = both[kind], start = ranges.length ? ranges[0][0] : startOf(text);
     var chart = (res.charts || {})[b.key] || null;
     var entries = res.entries.filter(function (e) { return e.blockKey === b.key; }).map(function (e) {
@@ -3553,7 +3582,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   function makeRow(g, c, i, n, base) {
     var b0 = c[0].b, st = firstStart(c), row = { key: g + '|' + i, sheet: b0.sheet, canon: b0.canon, name: base + (n > 1 && st < 9999 ? ' ' + T.fmt(st) : ''), base: base, part: i, parts: n,
-      titles: [], also: [], blocks: c, days: {}, people: 0, chart: false, votes: { sea: {}, port: {} }, starts: { sea: {}, port: {} }, both: null, split: false };
+      titles: [], also: [], blocks: c, days: {}, people: 0, chart: false, votes: { sea: {}, port: {}, turn: {} }, starts: { sea: {}, port: {}, turn: {} }, both: null, split: false };
     c.forEach(function (x) {
       var b = x.b, k = x.day.kind;
       if (row.titles.indexOf(b.title) < 0) row.titles.push(b.title);
@@ -3568,8 +3597,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       });
     });
     row.nDays = Object.keys(row.days).length;
-    row.hours = { sea: mode(row.votes.sea), port: mode(row.votes.port) };
-    var h = row.hours.port || row.hours.sea;
+    row.hours = { sea: mode(row.votes.sea), port: mode(row.votes.port), turn: mode(row.votes.turn) };
+    var h = row.hours.port || row.hours.turn || row.hours.sea;
     if (n > 1 && h && h.length) row.name = base + ' ' + T.fmt(h[0][0]);
     return row;
   }
@@ -3585,10 +3614,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var duties = M.dutyList(S), mem = (S.legacy && S.legacy.map) || [];
     var stationDuties = duties.filter(function (d) { return d.stations && d.sheet === 'MDR'; });
     var claimed = {};
-    var rowHours = function (r) { return r.hours.port || r.hours.sea || []; };
+    var rowHours = function (r) { return r.hours.port || r.hours.turn || r.hours.sea || []; };
     var bestBy = function (list, r) {
       var h = rowHours(r), top = null, sc = -1;
-      list.forEach(function (d) { var s = h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea)) : 0; if (s > sc) { sc = s; top = d; } });
+      list.forEach(function (d) { var s = h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea), overlap(h, d.ranges.turn || [])) : 0; if (s > sc) { sc = s; top = d; } });
       return { d: top, s: sc };
     };
     var sameName = function (r) {
@@ -3602,7 +3631,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (r.parts < 2 || done[r.sheet + '|' + r.canon]) return;
       done[r.sheet + '|' + r.canon] = 1;
       var parts = rows.filter(function (x) { return x.sheet === r.sheet && x.canon === r.canon && !x.chart; }), pairs = [];
-      sameName(r).forEach(function (d) { parts.forEach(function (x) { var h = rowHours(x); pairs.push({ r: x, d: d, s: h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea)) : 0 }); }); });
+      sameName(r).forEach(function (d) { parts.forEach(function (x) { var h = rowHours(x); pairs.push({ r: x, d: d, s: h.length ? Math.max(overlap(h, d.ranges.port), overlap(h, d.ranges.sea), overlap(h, d.ranges.turn || [])) : 0 }); }); });
       pairs.sort(function (a, b) { return b.s - a.s; });
       var usedD = {};
       pairs.forEach(function (p) { if (p.s >= 0.5 && !byName[p.r.key] && !usedD[p.d.id]) { byName[p.r.key] = p.d.id; usedD[p.d.id] = 1; claimed[p.d.id] = 1; } });
@@ -3642,9 +3671,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     P.rows.forEach(function (r) {
       var t = map[r.key] || r.suggest;
       if (t === 'skip') return;
-      if (t === 'new') { fresh.push(newHours(r)); return; }
-      var a = agg[t] = agg[t] || { votes: { sea: {}, port: {} }, starts: { sea: {}, port: {} }, days: { sea: {}, port: {} } };
-      ['sea', 'port'].forEach(function (k) {
+      if (t === 'new') { fresh.push(newHours(r, P)); return; }
+      var a = agg[t] = agg[t] || { votes: { sea: {}, port: {}, turn: {} }, starts: { sea: {}, port: {}, turn: {} }, days: { sea: {}, port: {}, turn: {} } };
+      M.KINDS.forEach(function (k) {
         Object.keys(r.votes[k]).forEach(function (x) { a.votes[k][x] = (a.votes[k][x] || 0) + r.votes[k][x]; });
         Object.keys(r.starts[k]).forEach(function (x) { a.starts[k][x] = (a.starts[k][x] || 0) + r.starts[k][x]; });
       });
@@ -3653,8 +3682,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var changes = [];
     Object.keys(agg).forEach(function (id) {
       var d = S.duties[id], a = agg[id]; if (!d) return;
-      ['sea', 'port'].forEach(function (k) {
-        var now = d.ranges[k] || [], v = a.votes[k], of = sum(v), nd = Object.keys(a.days[k]).length;
+      M.KINDS.forEach(function (k) {
+        var now = M.hours(d, k), v = a.votes[k], of = sum(v), nd = Object.keys(a.days[k]).length;
         var top = mode(v);
         if (top) {
           if (M.sameRanges(top, now)) return;
@@ -3676,20 +3705,26 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
   function lastChart(d) { var c = null; d.blocks.forEach(function (b) { if (b.chart) c = b.chart; }); return c; }
   function sum(v) { return Object.keys(v).reduce(function (a, x) { return a + v[x]; }, 0); }
-  function newHours(r) {
-    var seen = { sea: r.hours.sea, port: r.hours.port }, guessed = false;
-    ['sea', 'port'].forEach(function (k) {
+  /* a new duty's hours on each kind of day, and the kinds it runs on: a kind of day the files have but
+     where the duty never appears is left unticked ("Water Station" on port days only) */
+  function newHours(r, P) {
+    var seen = { sea: r.hours.sea, port: r.hours.port, turn: r.hours.turn }, guessed = false, had = {}, on = {};
+    (P ? P.days : []).forEach(function (d) { had[d.kind] = 1; });
+    M.KINDS.forEach(function (k) {
       if (seen[k]) return;
       var st = r.starts[k], s0 = null;
       Object.keys(st).forEach(function (x) { if (s0 === null || st[x] > st[s0]) s0 = x; });
       if (s0 !== null) { seen[k] = [[+s0, +s0 + 240]]; guessed = true; }
     });
-    /* a kind of day not in the files: the heading's own hours for it, or the same as the other kind */
-    ['sea', 'port'].forEach(function (k) {
-      var o = k === 'sea' ? 'port' : 'sea';
-      if (!seen[k]) seen[k] = r.split && r.both ? r.both[k] : (seen[o] || []);
+    var worked = {};
+    M.KINDS.forEach(function (k) { worked[k] = !!seen[k] || r.blocks.some(function (x) { return x.day.kind === k; }); });
+    /* a kind of day not in the files: the heading's own hours for it, or those of the nearest kind */
+    var NEAR = { sea: ['port', 'turn'], port: ['turn', 'sea'], turn: ['port', 'sea'] };
+    M.KINDS.forEach(function (k) {
+      if (!seen[k]) seen[k] = r.split && r.both && r.both[k].length ? r.both[k] : (seen[NEAR[k][0]] || seen[NEAR[k][1]] || []);
+      on[k] = worked[k] || !had[k];
     });
-    return { rowKey: r.key, name: r.name, sheet: r.sheet, ranges: seen, guessed: guessed, stations: r.chart };
+    return { rowKey: r.key, name: r.name, sheet: r.sheet, ranges: seen, on: on, guessed: guessed, stations: r.chart };
   }
 
   /* ---- doing it ---- */
@@ -3709,7 +3744,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       while (taken[f.sheet + '|' + nm]) nm = f.name + ' ' + n++;
       taken[f.sheet + '|' + nm] = 1;
       var id = M.rid('d');
-      S.duties[id] = { id: id, name: nm, sheet: f.sheet, ranges: { sea: f.ranges.sea, port: f.ranges.port }, target: { sea: 0, port: 0 }, order: 1e6, half: 0, stations: !!f.stations };
+      S.duties[id] = { id: id, name: nm, sheet: f.sheet, ranges: { sea: f.ranges.sea, port: f.ranges.port, turn: f.ranges.turn }, on: f.on, target: { sea: 0, port: 0, turn: 0 }, order: 1e6, half: 0, stations: !!f.stations };
       made[f.rowKey] = id; out.newDuties.push(nm);
     });
     var rowOf = {};
@@ -3727,14 +3762,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     /* template hours: the files' most common hours, unless the manager kept ours */
     H.changes.forEach(function (c) {
       if (c.how !== 'set' && (decide.keep || {})[c.key]) return;
-      S.duties[c.dutyId].ranges[c.kind] = c.files.map(function (r) { return r.slice(); });
+      var dd = S.duties[c.dutyId];
+      dd.ranges[c.kind] = c.files.map(function (r) { return r.slice(); });
+      dd.on = dd.on || M.onFrom(dd.ranges); dd.on[c.kind] = true;   /* worked on that kind of day in the files */
       out.updated.push(c.name + ' (' + c.kind + ')');
     });
 
     /* what was chosen is remembered for the next files */
     S.legacy = S.legacy || { map: [] };
     P.rows.forEach(function (r) {
-      var t = r.target || 'skip', h = r.hours.port || r.hours.sea || [];
+      var t = r.target || 'skip', h = r.hours.port || r.hours.turn || r.hours.sea || [];
       S.legacy.map = S.legacy.map.filter(function (x) { return !(x.sheet === r.sheet && x.canon === r.canon && (!x.ranges.length || !h.length || overlap(x.ranges, h) >= 0.5)); });
       S.legacy.map.push({ sheet: r.sheet, canon: r.canon, ranges: h, target: t });
     });
@@ -3761,7 +3798,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       var seen = {};
       d.blocks.forEach(function (b) {
         var r = rowOf[d.key + '|' + b.key], id = r && r.target; if (!id || !S.duties[id]) return;
-        var tpl = S.duties[id].ranges[d.kind] || [];
+        var tpl = M.hours(S.duties[id], d.kind);
         b.entries.forEach(function (e) {
           var cid = idOf[e.name]; if (!cid) return;
           var k = cid + '|' + id; if (seen[k]) return; seen[k] = 1;
@@ -3930,12 +3967,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   function dutyIdx(id) { var l = M.dutyList(S); for (var i = 0; i < l.length; i++) if (l[i].id === id) return i; return 0; }
   function color(dutyId) { return COLORS[dutyIdx(dutyId) % COLORS.length]; }
 
+  /* kinds of day: sea, port, turnaround */
+  function kindOptions(cur) { return M.KINDS.map(function (k) { return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + M.KIND_NAME[k] + '</option>'; }).join(''); }
+  function kindWord(k) { return (M.KIND_NAME[k] || 'day').toLowerCase(); }
+
   /* ---------------- top bar ---------------- */
   function renderTop() {
     $('#dayPick').value = ui.iso;
     var d = day(), p = $('#dayPill');
     p.className = 'daypill' + (d ? ' ' + d.kind : '');
-    p.textContent = d ? (d.kind === 'port' ? 'Port' + (d.port ? ' · ' + d.port : '') : 'Sea day') : 'Not planned';
+    p.textContent = d ? (d.kind === 'sea' ? 'Sea day' : (d.kind === 'turn' ? 'Turnaround' : 'Port') + (d.port ? ' · ' + d.port : '')) : 'Not planned';
     $$('.tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === ui.tab); });
     $$('.tab').forEach(function (t) { t.classList.toggle('on', t.id === 'tab-' + ui.tab); });
   }
@@ -3977,7 +4018,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* ---- the station chart: ST # | tables | two names, as printed ---- */
   function renderStations(dutyId) {
     var d = day(), x = S.duties[dutyId], c = M.chart(S, ui.iso, dutyId);
-    var hours = T.rangesText(x.ranges[d.kind]);
+    var hours = T.rangesText(M.hours(x, d.kind));
     var nonLeads = Object.keys(c.on).filter(function (cid) { return !c.on[cid].lead; }).sort(function (a, b) { return name(a).localeCompare(name(b)); });
     function opts(cur) {
       var o = '<option value="">—</option>';
@@ -4015,7 +4056,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (!from || !to) return;
     var cur = M.chart(S, ui.iso, toId), has = cur.rows.some(function (r) { return r.crew[0] || r.crew[1] || r.closed; });
     var missing = M.notOn(S, ui.iso, fromId, toId);
-    var canAdd = (to.ranges[d.kind] || []).length;
+    var canAdd = M.hours(to, d.kind).length;
     function go(add) {
       var res;
       closeDlg();
@@ -4027,7 +4068,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var body = (has ? '<p>This replaces the stations already set on <b>' + esc(to.name) + '</b>.</p>' : '') +
       (missing.length ? '<p><b>' + missing.length + '</b> of the ' + esc(from.name) + ' team ' + (missing.length === 1 ? 'is' : 'are') + ' not on ' + esc(to.name) + ' yet:</p><div class="list" style="max-height:180px;overflow:auto">' +
         missing.map(function (k) { return '<div>' + esc(name(k)) + '</div>'; }).join('') + '</div>' +
-        (canAdd ? '' : '<p class="muted">' + esc(to.name) + ' has no times for a ' + d.kind + ' day, so they can only be left out.</p>') : '');
+        (canAdd ? '' : '<p class="muted">' + esc(to.name) + ' has no times for a ' + kindWord(d.kind) + ', so they can only be left out.</p>') : '');
     var btns = [{ id: 'cancel', label: 'Cancel' }];
     if (missing.length) { btns.push({ id: 'only', label: 'Copy, leave them out' }); if (canAdd) btns.push({ id: 'add', label: 'Copy and add them to ' + to.name, cls: 'primary' }); }
     else btns.push({ id: 'only', label: 'Copy', cls: 'primary' });
@@ -4041,7 +4082,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var withCrew = ds.filter(function (x) { return cnt(x.id); });
     if (ds.length < 2 || !withCrew.length) { toast('Switching needs two shifts on this day with people on at least one.'); return; }
     var a0 = withCrew[0].id, b0 = (ds.filter(function (x) { return x.id !== a0 && x.sheet === S.duties[a0].sheet; })[0] || ds.filter(function (x) { return x.id !== a0; })[0]).id;
-    function sel(id, cur) { return '<select id="' + id + '" style="width:100%;max-width:none">' + ds.map(function (x) { return '<option value="' + x.id + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(T.rangesText(x.ranges[d.kind]) || 'no times') + ' · ' + cnt(x.id) + ' on it</option>'; }).join('') + '</select>'; }
+    function sel(id, cur) { return '<select id="' + id + '" style="width:100%;max-width:none">' + ds.map(function (x) { return '<option value="' + x.id + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(T.rangesText(M.hours(x, d.kind)) || 'no times') + ' · ' + cnt(x.id) + ' on it</option>'; }).join('') + '</select>'; }
     dialog('Switch team', '<p class="muted" style="margin-top:0">Everyone on the first shift goes to the second, and everyone on the second to the first. They take the new shift\'s hours; leads stay leads.</p>' +
       '<div class="form" style="grid-template-columns:auto minmax(0,1fr)"><label for="swA">Shift</label>' + sel('swA', a0) + '<label for="swB">with</label>' + sel('swB', b0) + '</div><div id="swPrev" class="list" style="margin-top:10px"></div>',
       [{ id: 'cancel', label: 'Cancel' }, { id: 'go', label: '⇄ Switch', cls: 'primary' }],
@@ -4062,9 +4103,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       d.assigns.forEach(function (x) { if (x.duty === b && inA[x.crew]) both[x.crew] = 1; });
       var line = function (from, to) {
         var ps = d.assigns.filter(function (x) { return x.duty === from && !both[x.crew]; });
-        var miss = !(S.duties[to].ranges[d.kind] || []).length;
-        return '<div><b>' + ps.length + '</b> from ' + esc(S.duties[from].name) + ' → ' + esc(S.duties[to].name) + ' ' + esc(T.rangesText(S.duties[to].ranges[d.kind])) +
-          (miss && ps.length ? ' <span class="tag warn">no ' + d.kind + ' day times: they keep their hours</span>' : '') + '</div>';
+        var miss = !M.hours(S.duties[to], d.kind).length;
+        return '<div><b>' + ps.length + '</b> from ' + esc(S.duties[from].name) + ' → ' + esc(S.duties[to].name) + ' ' + esc(T.rangesText(M.hours(S.duties[to], d.kind))) +
+          (miss && ps.length ? ' <span class="tag warn">no ' + kindWord(d.kind) + ' times: they keep their hours</span>' : '') + '</div>';
       };
       el.innerHTML = line(a, b) + line(b, a) + (Object.keys(both).length ? '<div class="muted">' + Object.keys(both).length + ' on both stay as they are.</div>' : '');
     }
@@ -4078,7 +4119,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; });
     if (!on) {
       if (!M.available(S, S.crew[cid], ui.iso).ok) { toast(name(cid) + ' is not available on this day.'); return; }
-      if (!(x.ranges[d.kind] || []).length) { toast(x.name + ' has no times for a ' + d.kind + ' day. Set them in Templates.'); return; }
+      if (!M.hours(x, d.kind).length) { toast(x.name + ' has no times for a ' + kindWord(d.kind) + '. Set them in Templates.'); return; }
     }
     change(function () {
       if (!on) M.addAssign(S, ui.iso, cid, dutyId);
@@ -4094,7 +4135,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var noCrew = !Object.keys(S.crew).length;
     $('#empty').innerHTML = '<h2>' + esc(T.dateText(ui.iso, true)) + ' is not planned yet</h2>' +
       (noCrew ? '<p class="muted">Start by importing the crew master list (Roster tab), or import an existing schedule: its names are added for you to confirm.</p>' : '') +
-      '<div class="db" style="padding:0"><div class="two"><div><label class="f">Kind of day</label><select id="ndKind"><option value="sea">Sea day</option><option value="port">Port day</option></select></div>' +
+      '<div class="db" style="padding:0"><div class="two"><div><label class="f">Kind of day</label><select id="ndKind">' + kindOptions('sea') + '</select></div>' +
       '<div><label class="f">Port</label><input type="text" id="ndPort" placeholder="e.g. St Lucia"></div></div>' +
       '<label class="f">Start from</label><select id="ndFrom"><option value="">An empty day (duties from the templates)</option>' +
       others.map(function (k) { return '<option value="' + k + '"' + (k === prev ? ' selected' : '') + '>The team of ' + esc(T.dateText(k, true)) + '</option>'; }).join('') + '</select>' +
@@ -4177,7 +4218,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     b.hidden = ps.length < 2 && !ui.multi;
     if (b.hidden) return;
     var onDay = d ? ps.filter(function (k) { return d.assigns.some(function (a) { return a.crew === k; }); }) : [];
-    var duties = d ? runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length; }) : [];
+    var duties = d ? runningDuties().filter(function (x) { return M.hours(x, d.kind).length; }) : [];
     b.innerHTML = '<div><b>' + ps.length + ' picked</b> <span class="muted">' + (ps.length ? esc(ps.slice(0, 3).map(name).join('; ') + (ps.length > 3 ? ' …' : '')) : 'tap names to pick them') + '</span></div>' +
       (ps.length ? '<div class="muted" style="font-size:12px">' + (ui.view === 'timeline' ? 'Tap a duty, drag them onto one, or:' : 'Tap a place: they fill it and the next free places.') + '</div>' +
         '<div class="pickacts">' + (d ? '<select id="pickDuty" aria-label="Add the picked crew to a duty"><option value="">Add to a duty…</option>' + duties.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '</select>' : '') +
@@ -4189,7 +4230,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (ps.length === 1) { assign(ps[0], dutyId); clearPicks(); render(); return; }
     var res;
     change(function () { res = M.assignMany(S, ui.iso, ps, dutyId); clearPicks(); });
-    var why = { already: 'already on it', notimes: 'no times on a ' + d.kind + ' day', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
+    var why = { already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
     toast(res.added.length + ' → ' + x.name + (res.skipped.length ? '. Not added: ' + res.skipped.map(function (k) { return name(k.crew) + ' (' + (why[k.why] || k.why) + ')'; }).join('; ') : '') + '.', res.skipped.length ? 8000 : 3500);
   }
   /* several picked onto the chart: this place, then the next open empty places in order */
@@ -4203,7 +4244,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     change(function () {
       ids.forEach(function (cid) {
         var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === ui.view; });
-        if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !(x.ranges[d.kind] || []).length)) { skipped.push(cid); return; }
+        if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !M.hours(x, d.kind).length)) { skipped.push(cid); return; }
         var sl = slots.shift(); if (!sl) { skipped.push(cid); return; }
         if (!on) M.addAssign(S, ui.iso, cid, ui.view);
         var q = sl.split(':'); M.place(S, ui.iso, ui.view, q[0], +q[1], cid, true);
@@ -4215,7 +4256,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   function runningDuties() {
     var d = day();
-    return M.dutyList(S).filter(function (x) { return (x.ranges[d.kind] || []).length || d.assigns.some(function (a) { return a.duty === x.id; }); });
+    return M.dutyList(S).filter(function (x) { return M.hours(x, d.kind).length || d.assigns.some(function (a) { return a.duty === x.id; }); });
   }
   function axisHtml() {
     var v = S.settings.view, ticks = '';
@@ -4235,8 +4276,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         if (s.target) tl += 'M' + x0 + ' ' + yt + 'L' + (x0 + step) + ' ' + yt;
         if (s.target && s.n < s.target) shorts += '<rect x="' + x0 + '" y="0" width="' + step + '" height="' + H + '" fill="rgba(180,35,24,.15)"><title>' + T.fmt(s.t) + ': ' + s.n + ' of ' + s.target + '</title></rect>';
       });
-      var hours = (x.ranges[d.kind] || []).map(function (r) { return '<rect x="' + (r[0] - v.from) + '" y="0" width="' + (r[1] - r[0]) + '" height="' + H + '" fill="' + color(x.id) + '" opacity=".08"/>'; }).join('');
-      html += '<div class="dline" data-drop="1" data-duty="' + x.id + '"><div class="dn" title="' + esc(x.name + ' ' + T.rangesText(x.ranges[d.kind])) + '"><span class="sw" style="background:' + color(x.id) + '"></span><span class="t">' + esc(x.name) + '</span><span class="tag">' + n + (tgt ? '/' + tgt : '') + '</span></div>' +
+      var hours = M.hours(x, d.kind).map(function (r) { return '<rect x="' + (r[0] - v.from) + '" y="0" width="' + (r[1] - r[0]) + '" height="' + H + '" fill="' + color(x.id) + '" opacity=".08"/>'; }).join('');
+      html += '<div class="dline" data-drop="1" data-duty="' + x.id + '"><div class="dn" title="' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '"><span class="sw" style="background:' + color(x.id) + '"></span><span class="t">' + esc(x.name) + '</span><span class="tag">' + n + (tgt ? '/' + tgt : '') + '</span></div>' +
         '<svg class="curve" viewBox="0 0 ' + w + ' ' + H + '" preserveAspectRatio="none" aria-label="' + esc(x.name) + ' headcount">' + hours + shorts +
         (tl ? '<path d="' + tl + '" stroke="#b42318" stroke-width="1.5" stroke-dasharray="4 3" fill="none" vector-effect="non-scaling-stroke"/>' : '') +
         '<path d="' + line + '" stroke="' + color(x.id) + '" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg></div>';
@@ -4306,7 +4347,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var d = day(), x = S.duties[dutyId];
     if (!d || !x) return;
     if (d.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; })) { toast(name(cid) + ' is already on ' + x.name + '.'); return; }
-    if (!(x.ranges[d.kind] || []).length) { toast(x.name + ' has no times for a ' + d.kind + ' day. Set them in Templates.'); return; }
+    if (!M.hours(x, d.kind).length) { toast(x.name + ' has no times for a ' + kindWord(d.kind) + '. Set them in Templates.'); return; }
     var before = M.checkDay(S, ui.iso).filter(function (p) { return p.crew === cid && p.sev === 'hard'; }).length;
     change(function () { M.addAssign(S, ui.iso, cid, dutyId); ui.sel = null; });
     var after = probs.filter(function (p) { return p.crew === cid && p.sev === 'hard'; }).length;
@@ -4373,16 +4414,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var d = day(); if (!d || !S.crew[cid]) return;
     var mine = d.assigns.filter(function (a) { return a.crew === cid; });
     var a = aid ? findAssign(aid) : null, ax = a && S.duties[a.duty];
-    var addable = runningDuties().filter(function (x2) { return !mine.some(function (m) { return m.duty === x2.id; }) && (x2.ranges[d.kind] || []).length; });
+    var addable = runningDuties().filter(function (x2) { return !mine.some(function (m) { return m.duty === x2.id; }) && M.hours(x2, d.kind).length; });
     /* the other location first: someone on the MDR is most likely wanted in the W.F.M, and the other way round */
     var here = {}; mine.forEach(function (m) { if (S.duties[m.duty]) here[S.duties[m.duty].sheet] = 1; });
     addable.sort(function (p1, p2) { return (here[p1.sheet] ? 1 : 0) - (here[p2.sheet] ? 1 : 0) || (p1.sheet < p2.sheet ? -1 : p1.sheet > p2.sheet ? 1 : 0) || p1.order - p2.order; });
     var h = '<div class="cx-h"><b>' + esc(name(cid)) + '</b><small>' + esc(mine.map(function (m) { return S.duties[m.duty] ? S.duties[m.duty].name : ''; }).join(' · ') || 'no duty yet') + '</small></div>' +
       '<div class="cx-sub"><div class="cx-t">' + (mine.length ? (mine.length === 1 ? 'Add second duty' : 'Add another duty') : 'Add a duty') + '</div>' +
       (addable.length ? addable.map(function (x2, i) {
-        var ov = overlaps(cid, x2.ranges[d.kind]);
+        var ov = overlaps(cid, M.hours(x2, d.kind));
         var head = (!i || addable[i - 1].sheet !== x2.sheet) ? '<div class="cx-loc">' + esc((S.settings.sheets && S.settings.sheets[x2.sheet]) || x2.sheet) + '</div>' : '';
-        return head + '<button type="button" data-cx="add" data-cid="' + cid + '" data-did="' + x2.id + '"><span class="sw" style="background:' + color(x2.id) + '"></span>' + esc(x2.name) + ' <span class="muted">' + esc(T.rangesText(x2.ranges[d.kind])) + '</span>' +
+        return head + '<button type="button" data-cx="add" data-cid="' + cid + '" data-did="' + x2.id + '"><span class="sw" style="background:' + color(x2.id) + '"></span>' + esc(x2.name) + ' <span class="muted">' + esc(T.rangesText(M.hours(x2, d.kind))) + '</span>' +
           (ov.length ? ' <span class="tag warn" title="Overlaps ' + esc(ov.join(', ')) + '">overlaps</span>' : '') + '</button>';
       }).join('') : '<small>Every duty of this day is taken.</small>') + '</div><hr>' +
       (a ? '<button type="button" data-cx="edit" data-aid="' + a.id + '">Edit ' + esc(ax ? ax.name : 'duty') + '…</button>' : '') +
@@ -4398,7 +4439,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
   /* a second duty with its own hours; when they overlap the first, the times open to trim */
   function addSecond(cid, dutyId) {
-    var d = day(), x = S.duties[dutyId], ov = overlaps(cid, x.ranges[d.kind] || []), id;
+    var d = day(), x = S.duties[dutyId], ov = overlaps(cid, M.hours(x, d.kind) || []), id;
     change(function () { id = M.addAssign(S, ui.iso, cid, dutyId).id; });
     if (ov.length) { toast(name(cid) + ' → ' + x.name + '. Its hours overlap ' + ov.join(', ') + ': set the times for this duty.', 6000); openAssign(id); }
     else toast(name(cid) + ' → ' + x.name + ' as well.');
@@ -4432,7 +4473,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var opts = M.dutyList(S).map(function (x) { return '<option value="' + x.id + '"' + (x.id === a.duty ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('');
     dialog(name(a.crew), '<label class="f">Duty</label><select id="aDuty">' + opts + '</select>' +
       '<label class="f">Times (24-hour; two parts with &amp;)</label><input type="text" id="aTimes" value="' + esc(T.rangesText(a.ranges)) + '">' +
-      '<div class="muted" style="font-size:12px;margin-top:3px">Duty times on a ' + d.kind + ' day: ' + esc(T.rangesText(M.dutyRanges(S, a.duty, d.kind)) || 'none') + '</div>' +
+      '<div class="muted" style="font-size:12px;margin-top:3px">Duty times on a ' + kindWord(d.kind) + ': ' + esc(T.rangesText(M.dutyRanges(S, a.duty, d.kind)) || 'none') + '</div>' +
       '<label class="f"><input type="checkbox" id="aLead"' + (a.lead ? ' checked' : '') + '> Leads this group (printed above it, without a number)</label>' +
       '<label class="f">Note (printed in brackets after the name)</label><input type="text" id="aNote" value="' + esc(a.note) + '" maxlength="40">',
       [{ id: 'del', label: 'Take off this duty', cls: 'danger' }, { id: 'reset', label: 'Duty times' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Save', cls: 'primary' }],
@@ -4455,7 +4496,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var people = {}; d.assigns.forEach(function (a) { people[a.crew] = 1; });
     var n = Object.keys(people).length;
     if (!d.assigns.length) { toast('The board is already empty.'); return; }
-    dialog('Clear the board of ' + T.dateText(ui.iso, true) + '?', '<p style="margin-top:0">This takes <b>' + n + ' people</b> (' + d.assigns.length + ' duty assignment' + (d.assigns.length === 1 ? '' : 's') + ') off the day, with the station charts and dinner changes. The day stays a ' + d.kind + ' day' + (d.port ? ' in ' + esc(d.port) : '') + '.</p><p class="muted">Undo brings it all back.</p>',
+    dialog('Clear the board of ' + T.dateText(ui.iso, true) + '?', '<p style="margin-top:0">This takes <b>' + n + ' people</b> (' + d.assigns.length + ' duty assignment' + (d.assigns.length === 1 ? '' : 's') + ') off the day, with the station charts and dinner changes. The day stays a ' + kindWord(d.kind) + '' + (d.port ? ' in ' + esc(d.port) : '') + '.</p><p class="muted">Undo brings it all back.</p>',
       [{ id: 'cancel', label: 'Cancel' }, { id: 'go', label: 'Clear the board', cls: 'danger' }],
       function (act) { if (act !== 'go') { if (act === 'cancel') closeDlg(); return; } closeDlg(); change(function () { M.clearDay(S, ui.iso); clearPicks(); }); toast('Board cleared. Undo brings it back.', 5000); });
   }
@@ -4494,9 +4535,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (d) {
       var mine = d.assigns.filter(function (a) { return a.crew === cid; });
       var off = offs.indexOf(ui.iso) >= 0, dn = d.dinner && d.dinner[cid] !== undefined ? (d.dinner[cid] ? 'yes' : 'no') : 'default';
-      dayHtml = '<h3 class="ch">' + esc(T.dateText(ui.iso, true)) + ' · ' + (d.kind === 'port' ? 'port day' : 'sea day') + '</h3>' +
+      dayHtml = '<h3 class="ch">' + esc(T.dateText(ui.iso, true)) + ' · ' + M.KIND_NAME[d.kind].toLowerCase() + '</h3>' +
         (mine.length ? '<div class="list">' + mine.map(function (a) { return '<div><span class="sw" style="background:' + color(a.duty) + ';display:inline-block;margin-right:6px"></span><b>' + esc(S.duties[a.duty] ? S.duties[a.duty].name : '') + '</b> ' + esc(T.rangesText(a.ranges)) + (a.lead ? ' <span class="tag">lead</span>' : '') + (a.note ? ' <span class="muted">' + esc(a.note) + '</span>' : '') + ' <button type="button" class="link" data-dlg="edit:' + a.id + '">edit</button></div>'; }).join('') + '</div>' : '<p class="muted">No duty on this day.</p>') +
-        '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return (x.ranges[d.kind] || []).length && !mine.some(function (a) { return a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(x.ranges[d.kind])) + '</option>'; }).join('') + '</select>' +
+        '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return M.hours(x, d.kind).length && !mine.some(function (a) { return a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '</option>'; }).join('') + '</select>' +
         '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
         '<select id="cdDin"><option value="default"' + (dn === 'default' ? ' selected' : '') + '>As usual for this person (' + (p.dinner === false ? 'no dinner' : 'works dinner') + ')</option><option value="yes"' + (dn === 'yes' ? ' selected' : '') + '>Works dinner</option><option value="no"' + (dn === 'no' ? ' selected' : '') + '>No dinner</option></select>' +
         '<label class="f"><input type="checkbox" id="cdOff"' + (off ? ' checked' : '') + '> Day off on ' + esc(T.dateText(ui.iso)) + '</label>';
@@ -4529,7 +4570,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       '<div class="ch">Hours of work a day <span class="muted">(dinner included)</span></div>' + hoursChart(cid, to) +
       (top.length ? '<div class="ch">Duties</div><div class="chips">' + top.map(function (k) { return '<span class="chip">' + esc(k) + ' · ' + tot.byDuty[k] + '</span>'; }).join('') + '</div>' : '') +
       '<div class="ch">Day by day</div>' + (hist.length ? '<table class="grid hist"><thead><tr><th>Day</th><th>Duties</th><th>Hours</th></tr></thead><tbody>' + hist.map(function (h) {
-        return '<tr' + (h.iso === ui.iso ? ' class="now"' : '') + '><td><button type="button" class="link" data-dlg="go:' + h.iso + '">' + esc(T.dateText(h.iso, true)) + '</button><div class="muted" style="font-size:11.5px">' + (h.kind ? (h.kind === 'port' ? 'Port' : 'Sea') + (h.port ? ' · ' + esc(h.port) : '') : '') + '</div></td>' +
+        return '<tr' + (h.iso === ui.iso ? ' class="now"' : '') + '><td><button type="button" class="link" data-dlg="go:' + h.iso + '">' + esc(T.dateText(h.iso, true)) + '</button><div class="muted" style="font-size:11.5px">' + (h.kind ? ({ sea: 'Sea', port: 'Port', turn: 'Turnaround' }[h.kind] || '') + (h.port ? ' · ' + esc(h.port) : '') : '') + '</div></td>' +
           '<td>' + (h.items.map(function (i) { return '<div><b>' + esc(i.name) + '</b> ' + esc(T.rangesText(i.ranges)) + (i.lead ? ' <span class="tag">lead</span>' : '') + (i.note ? ' <span class="muted">' + esc(i.note) + '</span>' : '') + '</div>'; }).join('') +
             h.places.map(function (x) { return '<div class="muted" style="font-size:12px">Station ' + esc(x.labels.join(', ')) + '</div>'; }).join('') + (h.dinner ? '<div class="muted" style="font-size:12px">Dinner</div>' : '') + (h.off ? '<span class="tag warn">day off</span>' : '')) + '</td>' +
           '<td style="white-space:nowrap">' + (h.items.length ? T.hoursText(h.minutes) : '') + '</td></tr>';
@@ -4593,7 +4634,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   function openDayInfo() {
     var d = day(); if (!d) return;
-    dialog(T.dateText(ui.iso, true), '<div class="two"><div><label class="f">Kind of day</label><select id="diKind"><option value="sea"' + (d.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (d.kind === 'port' ? ' selected' : '') + '>Port day</option></select></div>' +
+    dialog(T.dateText(ui.iso, true), '<div class="two"><div><label class="f">Kind of day</label><select id="diKind">' + kindOptions(d.kind) + '</select></div>' +
       '<div><label class="f">Port</label><input type="text" id="diPort" value="' + esc(d.port) + '"></div></div>' +
       '<p class="muted" style="font-size:12.5px">Changing the kind of day moves everyone who keeps the duty times to the other kind\'s times. Personal hours stay.</p>',
       [{ id: 'del', label: 'Delete this day', cls: 'danger' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Save', cls: 'primary' }],
@@ -4740,20 +4781,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         : d.planned ? '<label class="tag warn" style="cursor:pointer"><input type="checkbox" data-lgrep="' + esc(d.key) + '"' + (LG.replace[d.key] ? ' checked' : '') + '> Already planned: replace it</label>'
         : '<span class="tag ok">New day</span>';
       return '<tr><td>' + esc(d.file) + '</td><td><input type="date" data-lgday="' + esc(d.key) + '" data-f="iso" value="' + esc(d.iso) + '"></td>' +
-        '<td><select data-lgday="' + esc(d.key) + '" data-f="kind"><option value="sea"' + (d.kind === 'sea' ? ' selected' : '') + '>Sea day</option><option value="port"' + (d.kind === 'port' ? ' selected' : '') + '>Port day</option></select></td>' +
+        '<td><select data-lgday="' + esc(d.key) + '" data-f="kind">' + kindOptions(d.kind) + '</select></td>' +
         '<td><input type="text" data-lgday="' + esc(d.key) + '" data-f="port" value="' + esc(d.port) + '"></td><td>' + st + '</td></tr>';
     }).join('');
     var dutyRows = P.rows.map(function (r) {
       var sel = map[r.key], how = sel === r.suggest ? HOW[r.how] : ['', 'your choice'];
-      var seen = r.votes.sea, port = r.votes.port, hv = Object.keys(port).length || !Object.keys(seen).length ? port : seen;
-      var hours = Object.keys(hv).length ? votesText(hv) : Object.keys(r.starts.port).concat(Object.keys(r.starts.sea)).length ? 'starts ' + T.fmt(+Object.keys(r.starts.port).concat(Object.keys(r.starts.sea))[0]) : '<span class="muted">no hours</span>';
+      var hv = {}, sts = [];
+      M.KINDS.forEach(function (k) { Object.keys(r.votes[k]).forEach(function (t) { hv[t] = (hv[t] || 0) + r.votes[k][t]; }); sts = sts.concat(Object.keys(r.starts[k])); });
+      var hours = Object.keys(hv).length ? votesText(hv) : sts.length ? 'starts ' + T.fmt(+sts[0]) : '<span class="muted">no hours</span>';
       return '<tr' + (sel === 'skip' ? ' class="lgoff"' : '') + '><td><b title="' + esc(r.titles.join('\n')) + '">' + esc(r.name) + '</b>' +
         (r.also.length ? '<br><span class="muted" style="font-size:12px">with ' + esc(r.also.join(' · ')) + '</span>' : '') +
         (r.titles.length > 1 ? '<br><span class="muted" style="font-size:12px">written ' + r.titles.length + ' ways</span>' : '') + '</td>' +
         '<td>' + esc(r.sheet) + '</td><td class="mono">' + hours + '</td><td>' + r.nDays + ' day' + (r.nDays > 1 ? 's' : '') + '<br><span class="muted">' + r.people + ' places</span></td>' +
         '<td><select data-lgrow="' + esc(r.key) + '">' + lgDutyOptions(sel) + '</select><br><span class="tag ' + how[0] + '">' + how[1] + (r.how === 'similar' && sel === r.suggest ? ' ' + Math.round(r.score * 100) + '%' : '') + '</span></td></tr>';
     }).join('');
-    var KIND = { sea: 'Sea days', port: 'Port days' };
+    var KIND = { sea: 'Sea days', port: 'Port days', turn: 'Turnaround days' };
     var changes = H.changes.map(function (c) {
       var keep = !!LG.keep[c.key], why = c.how === 'start' ? 'the files start at ' + T.fmt(c.files[0][0]) + ' (' + c.count + ' of ' + c.of + ' people)'
         : c.count + ' of ' + c.of + ' places on ' + c.days + ' day' + (c.days > 1 ? 's' : '') + (c.others.length ? '; also ' + c.others.map(function (o) { return o.text + ' ×' + o.n; }).join(', ') : '');
@@ -4764,10 +4806,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           '<label><input type="radio" name="k' + esc(c.key) + '" data-lgkeep="' + esc(c.key) + '" value="keep"' + (keep ? ' checked' : '') + '> Keep ours (those people get their own hours)</label></div>') + '</div>';
     }).join('');
     var fresh = H.fresh.map(function (f) {
-      var same = M.sameRanges(f.ranges.sea, f.ranges.port);
-      return '<div><span style="flex:1"><b>' + esc(f.name) + '</b> <span class="muted">' + esc(f.sheet) + '</span></span>' +
-        (!f.ranges.port.length && !f.ranges.sea.length ? '<span class="tag bad">no hours in the files: set them in Templates</span>' : f.guessed ? '<span class="tag warn">start only: 4 hours assumed</span>' : '') +
-        '<span class="mono">' + (same ? esc(T.rangesText(f.ranges.port)) : 'sea ' + esc(T.rangesText(f.ranges.sea)) + ' · port ' + esc(T.rangesText(f.ranges.port))) + '</span></div>';
+      var act = M.KINDS.filter(function (k) { return f.on[k]; }), txt = act.map(function (k) { return T.rangesText(f.ranges[k]); });
+      var same = txt.every(function (t) { return t === txt[0]; }), none = M.KINDS.every(function (k) { return !f.ranges[k].length; });
+      return '<div><span style="flex:1"><b>' + esc(f.name) + '</b> <span class="muted">' + esc(f.sheet) + '</span><br><span class="muted" style="font-size:12px">active on ' +
+        (act.length === M.KINDS.length ? 'every day' : esc(act.map(function (k) { return kindWord(k) + 's'; }).join(', ') || 'no day')) + '</span></span>' +
+        (none ? '<span class="tag bad">no hours in the files: set them in Templates</span>' : f.guessed ? '<span class="tag warn">start only: 4 hours assumed</span>' : '') +
+        '<span class="mono">' + (same ? esc(txt[0] || '') : act.map(function (k, i) { return { sea: 'sea ', port: 'port ', turn: 'turn. ' }[k] + esc(txt[i]); }).join(' · ')) + '</span></div>';
     }).join('');
     /* names, once for all the files */
     var ask = LG.ask = Object.keys(P.names).filter(function (k) { return P.names[k].match.how !== 'exact' && P.names[k].match.how !== 'alias'; });
@@ -4933,16 +4977,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* ---------------- templates ---------------- */
   function renderTemplates() {
     var ds = M.dutyList(S);
-    $('#tab-templates').innerHTML = '<h1>Templates</h1><p class="sub">Duties with their times on sea days and port days. A duty with no times for a kind of day does not run then. ' +
+    $('#tab-templates').innerHTML = '<h1>Templates</h1><p class="sub">Duties with their times on sea, port and turnaround days. Tick the kinds of day a duty runs on (Water Station on port days only, Wheelchair Assistance on turnaround days only); unticked, it is left off those days. ' +
       'Targets draw the line on the headcount curves. Write times in 24 hours; two parts with &amp;, e.g. 09:30-11:00 &amp; 11:30-16:00.</p>' +
       '<div class="toolbar"><button class="sbtn primary" data-act="addduty">Add a duty</button></div>' +
-      '<table class="grid"><thead><tr><th></th><th>Duty (as printed)</th><th>Sheet</th><th>Sea day times</th><th>Port day times</th><th>Target sea</th><th>Target port</th><th>Print on</th><th title="Crew on this duty get stations from the chart below">Stations</th><th></th></tr></thead><tbody>' +
+      '<table class="grid tpl"><thead><tr><th></th><th>Duty (as printed)</th><th>Sheet</th>' + M.KINDS.map(function (k) { return '<th>' + M.KIND_NAME[k] + '</th>'; }).join('') + '<th title="Headcount target on each kind of day">Target sea / port / turn.</th><th>Print on</th><th title="Crew on this duty get stations from the chart below">Stations</th><th></th></tr></thead><tbody>' +
       ds.map(function (d, i) {
-        function times(kind) { return '<input type="text" data-dt="' + d.id + '" data-kind="' + kind + '" value="' + esc(T.rangesText(d.ranges[kind])) + '" placeholder="not on ' + kind + ' days">'; }
+        var on = d.on || {};
+        function times(kind) {
+          var off = on[kind] === false;
+          return '<div class="kday' + (off ? ' off' : '') + '"><label class="kon" title="Runs on ' + kindWord(kind) + 's"><input type="checkbox" data-don="' + d.id + '" data-kind="' + kind + '"' + (off ? '' : ' checked') + '> Active</label>' +
+            '<input type="text" data-dt="' + d.id + '" data-kind="' + kind + '" value="' + esc(T.rangesText(d.ranges[kind])) + '" placeholder="' + (off ? 'not on ' + kindWord(kind) + 's' : 'no times yet') + '"' + (off ? ' disabled' : '') + '></div>';
+        }
         return '<tr><td><span class="sw" style="background:' + COLORS[i % COLORS.length] + ';display:inline-block"></span></td><td><input type="text" data-dn="' + d.id + '" value="' + esc(d.name) + '"></td>' +
           '<td><select data-ds="' + d.id + '">' + ['MDR', 'WFM'].map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
-          '<td>' + times('sea') + '</td><td>' + times('port') + '</td>' +
-          '<td><input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="sea" value="' + (d.target.sea || '') + '"></td><td><input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="port" value="' + (d.target.port || '') + '"></td>' +
+          M.KINDS.map(function (k) { return '<td>' + times(k) + '</td>'; }).join('') +
+          '<td><div class="tgts">' + M.KINDS.map(function (k) { return '<input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="' + k + '" value="' + ((d.target || {})[k] || '') + '" title="Target on ' + kindWord(k) + 's"' + (on[k] === false ? ' disabled' : '') + '>'; }).join('') + '</div></td>' +
           '<td><select data-dh="' + d.id + '"><option value="0"' + (!d.half ? ' selected' : '') + '>Either half</option><option value="1"' + (d.half === 1 ? ' selected' : '') + '>Left half</option><option value="2"' + (d.half === 2 ? ' selected' : '') + '>Right half</option></select></td>' +
           '<td style="text-align:center"><input type="checkbox" data-dst="' + d.id + '"' + (d.stations ? ' checked' : '') + ' title="Station chart for this duty"></td>' +
           '<td class="row-actions"><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="-1" title="Up"' + (i ? '' : ' disabled') + '>↑</button><button class="sbtn" type="button" data-mv="' + d.id + '" data-dir="1" title="Down"' + (i < ds.length - 1 ? '' : ' disabled') + '>↓</button><button class="sbtn danger" type="button" data-deld="' + d.id + '" title="Delete">×</button></td></tr>';
@@ -5060,7 +5109,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (act === 'addskill') { var nv = $('#tplSkill').value, gv = $('#tplSkillGroup').value; if (!nv.trim()) { $('#tplSkill').focus(); return; } change(function () { M.addSkill(S, nv, gv); }); return; }
     if (act === 'resetskills') { var nb = 0; change(function () { M.defaultSkills().forEach(function (k) { if (!(S.skills || []).some(function (x) { return x.name.toLowerCase() === k.name.toLowerCase(); })) { M.addSkill(S, k.name, k.group); nb++; } }); }); toast(nb ? nb + ' preset skill' + (nb > 1 ? 's' : '') + ' put back.' : 'Every preset skill is in the list.'); return; }
     if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
-    if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = { id: id, name: 'NEW DUTY', sheet: 'MDR', ranges: { sea: [], port: [] }, target: { sea: 0, port: 0 }, order: M.dutyList(S).length, half: 0 }; }); return; }
+    if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = M.newDuty(id, 'NEW DUTY', 'MDR', M.dutyList(S).length); }); return; }
     if (act === 'addcrew') {
       var nm = prompt('Name, written as "Surname, Given names":'); if (!nm || !nm.trim()) return;
       change(function () { var id = M.rid('c'); S.crew[id] = { id: id, name: N.display(nm.trim()), fromList: false, active: true, notes: '', daysOff: [], aliases: [] }; }); return;
@@ -5151,10 +5200,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (t.hasAttribute('data-ds')) { var d2 = t.getAttribute('data-ds'); change(function () { S.duties[d2].sheet = t.value; }); return; }
     if (t.hasAttribute('data-dh')) { var d3 = t.getAttribute('data-dh'); change(function () { S.duties[d3].half = +t.value; }); return; }
     if (t.hasAttribute('data-tg')) { var d4 = t.getAttribute('data-tg'), k4 = t.getAttribute('data-kind'); change(function () { S.duties[d4].target[k4] = Math.max(0, parseInt(t.value, 10) || 0); }); return; }
+    if (t.hasAttribute('data-don')) {
+      var d6 = t.getAttribute('data-don'), k6 = t.getAttribute('data-kind');
+      change(function () { var dd = S.duties[d6]; dd.on = dd.on || M.onFrom(dd.ranges); dd.on[k6] = t.checked; });
+      if (t.checked && !(S.duties[d6].ranges[k6] || []).length) toast('Now write its times for ' + kindWord(k6) + 's.');
+      return;
+    }
     if (t.hasAttribute('data-dt')) {
       var d5 = t.getAttribute('data-dt'), k5 = t.getAttribute('data-kind'), rs = T.parseRanges(t.value);
       if (t.value.trim() && !rs.length) { toast('Could not read those times. Write them like 06:30-10:30 & 11:30-14:00.'); t.value = T.rangesText(S.duties[d5].ranges[k5]); return; }
-      change(function () { S.duties[d5].ranges[k5] = rs; }); return;
+      change(function () { var dd = S.duties[d5]; dd.ranges[k5] = rs; if (rs.length && dd.on) dd.on[k5] = true; }); return;
     }
     if (t.hasAttribute('data-sheet')) { var k = t.getAttribute('data-sheet'); change(function () { S.settings.sheets[k] = t.value; }); return; }
     if (t.hasAttribute('data-slot')) {

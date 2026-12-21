@@ -16,7 +16,7 @@
   var HEADER_KW = /\b(on duty|service|team|pantry|break|lunch|breakfast|dinner|buffet|w\.?f\.?m|tea ?time|casual|cleaning|dine ?line|reservation|voucher|duty|standby|stby|set-?up|quarantine|hoover|shift)\b/i;
   var ROLE_WORD = /^(jr\.?\s+|junior\s+|assistant\s+|asst\.?\s+|head\s+)?(waiter|waitress|runner|captain|capo|host|hostess|bartender|steward|supervisor|manager|lead|buffet)\b/i;
   var IDX_RE = /^\d{1,3}(\s*\/\s*\d{1,3})?\s*[.)]?$/;   /* 7, 7/8, 7. or 7) */
-  var SEA_RE = /^(at sea|in port|port( day)?|sea day|tender( port)?)\b/i;
+  var SEA_RE = /^(at sea|in port|port( day)?|sea day|tender( port)?|turn ?-?around( day)?)\b/i;
   var FOOTER_RE = /subject to change|discrepanc/i;
 
   var MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };

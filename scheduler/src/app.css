@@ -19,7 +19,7 @@ input,select,textarea{font:inherit;color:inherit}
 .daynav input{height:34px;border-radius:7px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;padding:0 8px;color-scheme:dark}
 .ibtn{width:34px;height:34px;border-radius:7px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;font-size:20px;line-height:1}
 .daypill{height:34px;padding:0 12px;border-radius:999px;border:0;background:rgba(255,255,255,.12);color:#fff;font-weight:600;white-space:nowrap}
-.daypill.port{background:#1d6b3a}.daypill.sea{background:#1d4f7a}
+.daypill.port{background:#1d6b3a}.daypill.sea{background:#1d4f7a}.daypill.turn{background:#8a4b0f}
 .tabs{display:flex;gap:2px;margin-left:8px}
 .tabs button{height:54px;padding:0 12px;border:0;background:none;color:#b9c8d4;border-bottom:3px solid transparent}
 .tabs button.on{color:#fff;border-bottom-color:#5fd0e0}
@@ -293,3 +293,11 @@ tr.lgoff td{opacity:.45}
 #lgForm .list > div > span{min-width:240px}
 #lgForm .list select{max-width:340px;flex:none}
 .linkbtn{border:0;background:none;color:var(--accent,#0c7a8c);text-decoration:underline;cursor:pointer;padding:0;font:inherit}
+
+/* templates: a column per kind of day, with its Active tick */
+.kday{display:flex;flex-direction:column;gap:3px;min-width:140px}
+.kday .kon{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}
+.kday.off input[type=text]{background:#f3f4f6;color:#9aa3ad}
+.tgts{display:flex;gap:4px}
+table.grid .tgts input[type=number]{width:46px;padding:0 4px}
+table.grid .tgts input:disabled{background:#f3f4f6}

@@ -26,10 +26,13 @@
   /* the part of a header that applies to this kind of day: "(SEA DAY 09:00-15:00) (PORT DAY 06:00-12:00)" */
   function forDay(text, kind) {
     var t = String(text || '');
-    if (!/\bsea\s*days?\b/i.test(t) || !/\bport\s*days?\b/i.test(t)) return t;
-    var re = /\b(sea|port)\s*days?\b([^()]*)/gi, m, pick = '';
-    while ((m = re.exec(t))) if (m[1].toLowerCase() === (kind || 'sea')) pick += ' ' + m[2];
-    return pick || t;
+    var kinds = (/\bsea\s*days?\b/i.test(t) ? 1 : 0) + (/\bport\s*days?\b/i.test(t) ? 1 : 0) + (/\bturn\s*-?\s*around\s*days?\b/i.test(t) ? 1 : 0);
+    if (kinds < 2) return t;
+    var re = /\b(sea|port|turn\s*-?\s*around)\s*days?\b([^()]*)/gi, m, got = {};
+    while ((m = re.exec(t))) { var k = /^turn/i.test(m[1]) ? 'turn' : m[1].toLowerCase(); got[k] = (got[k] || '') + ' ' + m[2]; }
+    /* a turnaround day is in port: the port day's hours, unless the header names turnaround days */
+    var want = kind || 'sea';
+    return got[want] || (want === 'turn' && got.port) || t;
   }
 
   var T = '(\\d{1,2})(?:\\s*[:.h]\\s*(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?';
@@ -60,7 +63,7 @@
   /* header text without its times, so the same duty is recognised whatever hours it shows */
   function stripTimes(text) {
     var s = String(text || '')
-      .replace(/\(\s*(sea|port)\s*days?[^)]*\)/gi, ' ')
+      .replace(/\(\s*(sea|port|turn\s*-?\s*around)\s*days?[^)]*\)/gi, ' ')
       .replace(COMPACT_RE, ' ')
       .replace(new RegExp(T + SEP + T, 'gi'), ' ')
       .replace(/\b(from|at|till|until)\b\s*(?=[)&@]|$)/gi, ' ')
