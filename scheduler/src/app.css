@@ -301,3 +301,14 @@ tr.lgoff td{opacity:.45}
 .tgts{display:flex;gap:4px}
 table.grid .tgts input[type=number]{width:46px;padding:0 4px}
 table.grid .tgts input:disabled{background:#f3f4f6}
+
+/* template hours: digits-only time fields */
+.tms{display:flex;flex-direction:column;gap:3px}
+.tmr{display:flex;align-items:center;gap:3px}
+table.grid input.tm{width:62px;height:30px;padding:0 6px;text-align:center;font-variant-numeric:tabular-nums;border:1px solid var(--line);border-radius:6px}
+table.grid input.tm.bad{border-color:var(--bad);background:var(--bad-soft)}
+table.grid input.tm:disabled{background:#f3f4f6;color:#9aa3ad}
+.tmdash{color:var(--muted)}
+.tmx{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;padding:0 3px}
+.tmx:hover{color:var(--bad)}
+.tmadd{align-self:flex-start;border:0;background:none;color:var(--accent,#0c7a8c);cursor:pointer;font-size:12px;padding:0}

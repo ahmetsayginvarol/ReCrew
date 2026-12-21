@@ -95,3 +95,11 @@ test('headers with turnaround hours; old schedules tick the kinds of day a new d
   assert.deepStrictEqual(towel.on, { sea: true, port: true, turn: true });
   assert.strictEqual(S.days['2026-12-02'].kind, 'turn');
 });
+
+test('template hours typed as digits: corrected, impossible ones refused', () => {
+  const t = x => { const v = T.fromDigits(x); return v === null ? null : T.fmt(v); };
+  assert.strictEqual(t('6'), '06:00'); assert.strictEqual(t('11'), '11:00'); assert.strictEqual(t('930'), '09:30');
+  assert.strictEqual(t('0930'), '09:30'); assert.strictEqual(t('1100'), '11:00'); assert.strictEqual(t('2359'), '23:59');
+  assert.strictEqual(t('130'), '13:30', 'no duty starts before 05:00');
+  [ '2400', '1260', '12345', '', 'ab' ].forEach(x => assert.strictEqual(t(x), null, x));
+});

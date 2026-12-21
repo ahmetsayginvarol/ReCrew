@@ -87,7 +87,19 @@
   }
   function isIso(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')); }
 
-  var api = { fmt: fmt, rangesText: rangesText, total: total, hoursText: hoursText, parseRanges: parseRanges, stripTimes: stripTimes, forDay: forDay,
+  /* a time typed as digits only: "6" 06:00, "11" 11:00, "930" 09:30, "1100" 11:00. Like on the schedules,
+     no duty starts before 05:00, so "130" or "0130" is 13:30. Returns minutes, or null when it is no time. */
+  function fromDigits(s) {
+    var d = String(s == null ? '' : s).replace(/\D/g, '');
+    if (!d || d.length > 4) return null;
+    var h, m;
+    if (d.length <= 2) { h = +d; m = 0; } else { h = +d.slice(0, d.length - 2); m = +d.slice(-2); }
+    if (h > 23 || m > 59) return null;
+    if (h * 60 + m < EARLIEST) h += 12;
+    return h * 60 + m;
+  }
+
+  var api = { fromDigits: fromDigits, fmt: fmt, rangesText: rangesText, total: total, hoursText: hoursText, parseRanges: parseRanges, stripTimes: stripTimes, forDay: forDay,
     dayNum: dayNum, isoOf: isoOf, addDays: addDays, today: today, dateText: dateText, isIso: isIso, MONTHS: MO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.time = api; }

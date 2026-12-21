@@ -1159,7 +1159,7 @@
   function renderTemplates() {
     var ds = M.dutyList(S);
     $('#tab-templates').innerHTML = '<h1>Templates</h1><p class="sub">Duties with their times on sea, port and turnaround days. Tick the kinds of day a duty runs on (Water Station on port days only, Wheelchair Assistance on turnaround days only); unticked, it is left off those days. ' +
-      'Targets draw the line on the headcount curves. Write times in 24 hours; two parts with &amp;, e.g. 09:30-11:00 &amp; 11:30-16:00.</p>' +
+      'Targets draw the line on the headcount curves. Hours take digits only and are corrected as you type: 0630 or 630 is 06:30, 11 or 1100 is 11:00, 130 is 13:30 (no duty starts before 05:00). Four digits move on to the next field. “+ part” adds a second part (09:30-11:00 &amp; 11:30-16:00). An end before its start, overlapping parts or a time that cannot be are shown in red and not saved.</p>' +
       '<div class="toolbar"><button class="sbtn primary" data-act="addduty">Add a duty</button></div>' +
       '<table class="grid tpl"><thead><tr><th></th><th>Duty (as printed)</th><th>Sheet</th>' + M.KINDS.map(function (k) { return '<th>' + M.KIND_NAME[k] + '</th>'; }).join('') + '<th title="Headcount target on each kind of day">Target sea / port / turn.</th><th>Print on</th><th title="Crew on this duty get stations from the chart below">Stations</th><th></th></tr></thead><tbody>' +
       ds.map(function (d, i) {
@@ -1167,7 +1167,7 @@
         function times(kind) {
           var off = on[kind] === false;
           return '<div class="kday' + (off ? ' off' : '') + '"><label class="kon" title="Runs on ' + kindWord(kind) + 's"><input type="checkbox" data-don="' + d.id + '" data-kind="' + kind + '"' + (off ? '' : ' checked') + '> Active</label>' +
-            '<input type="text" data-dt="' + d.id + '" data-kind="' + kind + '" value="' + esc(T.rangesText(d.ranges[kind])) + '" placeholder="' + (off ? 'not on ' + kindWord(kind) + 's' : 'no times yet') + '"' + (off ? ' disabled' : '') + '></div>';
+            tmCell(d, kind, off) + '</div>';
         }
         return '<tr><td><span class="sw" style="background:' + COLORS[i % COLORS.length] + ';display:inline-block"></span></td><td><input type="text" data-dn="' + d.id + '" value="' + esc(d.name) + '"></td>' +
           '<td><select data-ds="' + d.id + '">' + ['MDR', 'WFM'].map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
@@ -1179,6 +1179,74 @@
       }).join('') + '</tbody></table>' +
       stationsCard() + skillsCard() +
       '<div class="card" style="margin-top:16px"><h2>Sheet titles</h2><div class="form">' + Object.keys(S.settings.sheets).map(function (k) { return '<label>' + k + ' sheet title</label><input type="text" data-sheet="' + k + '" value="' + esc(S.settings.sheets[k]) + '">'; }).join('') + '</div></div>';
+  }
+
+  /* ---- template hours: time fields that take digits only ("1100" -> 11:00) and refuse what can't be ---- */
+  var tmDraft = {};   /* parts being typed, not complete yet: {dutyId|kind: [[start|null, end|null], ..]} */
+  function tmParts(d, kind) {
+    var k = d.id + '|' + kind;
+    if (tmDraft[k]) return tmDraft[k];
+    var rs = d.ranges[kind] || [];
+    return rs.length ? rs.map(function (r) { return [r[0], r[1]]; }) : [[null, null]];
+  }
+  function tmCell(d, kind, off) {
+    var parts = tmParts(d, kind), k = d.id + '|' + kind, dis = off ? ' disabled' : '';
+    var f = function (v, i, j) {
+      return '<input type="text" class="tm" inputmode="numeric" maxlength="5" autocomplete="off" data-tm="' + k + '|' + i + '|' + j + '" value="' + (v == null ? '' : T.fmt(v)) + '" placeholder="' + (j ? 'end' : 'start') + '"' + dis +
+        ' title="Digits only: 0630, 630 or 6 for 06:30 / 06:00; 1100 for 11:00">';
+    };
+    return '<div class="tms">' + parts.map(function (p, i) {
+      return '<div class="tmr">' + f(p[0], i, 0) + '<span class="tmdash">–</span>' + f(p[1], i, 1) +
+        (parts.length > 1 || p[0] != null || p[1] != null ? '<button type="button" class="tmx" data-tmdel="' + k + '|' + i + '" title="Remove these hours"' + dis + '>×</button>' : '') + '</div>';
+    }).join('') + (parts.length < 3 && !off ? '<button type="button" class="tmadd" data-tmadd="' + k + '" title="A second part, e.g. 09:30-11:00 & 11:30-16:00">+ part</button>' : '') + '</div>';
+  }
+  /* reads the cell's fields; saves when every part is whole and sound, keeps a draft while one is half typed */
+  function tmCommit(k, quiet) {
+    var sp = k.split('|'), id = sp[0], kind = sp[1], d = S.duties[id]; if (!d) return;
+    var fields = $$('#tab-templates input.tm[data-tm^="' + k + '|"]'), parts = [], bad = null;
+    fields.forEach(function (el) {
+      var q = el.getAttribute('data-tm').split('|'), i = +q[2], j = +q[3];
+      parts[i] = parts[i] || [null, null];
+      var raw = el.value.trim();
+      el.classList.remove('bad');
+      if (!raw) return;
+      var v = T.fromDigits(raw);
+      if (v === null) { el.classList.add('bad'); bad = bad || 'No such time: “' + raw + '”. Type it in digits, e.g. 0630 or 1100.'; return; }
+      parts[i][j] = v; el.value = T.fmt(v);
+    });
+    if (bad) { if (!quiet) toast(bad, 4500); return 'bad'; }
+    parts = parts.filter(function (p) { return p && (p[0] != null || p[1] != null); });
+    var half = parts.some(function (p) { return p[0] == null || p[1] == null; });
+    if (half) { tmDraft[k] = parts; return; }
+    var wrong = parts.filter(function (p) { return p[1] <= p[0]; })[0];
+    if (wrong) { markTm(k, wrong); toast('Ends before it starts: ' + T.fmt(wrong[0]) + '–' + T.fmt(wrong[1]) + '. No duty runs past midnight.', 5000); tmDraft[k] = parts; return; }
+    parts.sort(function (a, b) { return a[0] - b[0]; });
+    for (var i = 1; i < parts.length; i++) if (parts[i][0] < parts[i - 1][1]) { markTm(k, parts[i]); toast('The parts overlap: ' + T.rangesText([parts[i - 1]]) + ' and ' + T.rangesText([parts[i]]) + '.', 5000); tmDraft[k] = parts; return; }
+    delete tmDraft[k];
+    if (M.sameRanges(parts, d.ranges[kind] || [])) { renderTemplates(); return; }
+    change(function () { d.ranges[kind] = parts; if (parts.length && d.on) d.on[kind] = true; });
+  }
+  function markTm(k, p) {
+    $$('#tab-templates input.tm[data-tm^="' + k + '|"]').forEach(function (el) {
+      var v = T.fromDigits(el.value);
+      if (v === p[0] || v === p[1]) el.classList.add('bad');
+    });
+  }
+  /* only digits go in; four of them and the cursor moves on */
+  function tmInput(el) {
+    var dg = el.value.replace(/\D/g, '').slice(0, 4);
+    if (el.value !== dg) el.value = dg;
+    if (dg.length === 4) tmNext(el, false);
+  }
+  /* to the next field (or back), saving the cell when the cursor leaves it, then finding the field again after redrawing */
+  function tmNext(el, back) {
+    var all = $$('#tab-templates input:not([disabled]), #tab-templates select:not([disabled]), #tab-templates button:not([disabled])');
+    var to = all[all.indexOf(el) + (back ? -1 : 1)], key = to && to.getAttribute('data-tm');
+    var cell = el.getAttribute('data-tm').split('|').slice(0, 2).join('|');
+    if (tmCommit(cell) === 'bad' && el.classList.contains('bad')) { el.focus(); el.select(); return; }   /* fix this one first */
+    var again = key ? $('#tab-templates input[data-tm="' + key + '"]') : null;
+    var target = again || (to && document.body.contains(to) ? to : null);
+    if (target) { target.focus(); if (target.select) target.select(); }
   }
 
   function skillsCard() {
@@ -1255,7 +1323,7 @@
 
   /* ---------------- events ---------------- */
   function onClick(e) {
-    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel],[data-card],[data-skdel],[data-rowpick],[data-secpick]');
+    var t = e.target.closest('[data-act],[data-tab],[data-dlg],[data-crew],[data-duty],[data-dinner],[data-crewday],[data-rmoff],[data-mv],[data-deld],[data-delcrew],[data-schip],[data-sdrop],[data-smv],[data-sdel],[data-card],[data-skdel],[data-rowpick],[data-secpick],[data-tmadd],[data-tmdel]');
     if (!t) { $('#menu').classList.remove('open'); return; }
     if (t.hasAttribute('data-dlg')) { if (dlgHandler) dlgHandler(t.getAttribute('data-dlg')); return; }
     if (t.hasAttribute('data-tab')) { ui.tab = t.getAttribute('data-tab'); render(); return; }
@@ -1318,6 +1386,20 @@
     if (t.hasAttribute('data-mv')) {
       var id = t.getAttribute('data-mv'), dir = +t.getAttribute('data-dir');
       change(function () { var l = M.dutyList(S), i = l.findIndex(function (x) { return x.id === id; }), j = i + dir; var tmp = l[i]; l[i] = l[j]; l[j] = tmp; l.forEach(function (x, k) { x.order = k; }); }); return;
+    }
+    if (t.hasAttribute('data-tmadd')) {
+      var ka = t.getAttribute('data-tmadd'), sa = ka.split('|'), da = S.duties[sa[0]];
+      tmDraft[ka] = tmParts(da, sa[1]).concat([[null, null]]); renderTemplates();
+      var nf = $('#tab-templates input[data-tm="' + ka + '|' + (tmDraft[ka].length - 1) + '|0"]'); if (nf) nf.focus();
+      return;
+    }
+    if (t.hasAttribute('data-tmdel')) {
+      var kd = t.getAttribute('data-tmdel').split('|'), kk = kd[0] + '|' + kd[1], dd0 = S.duties[kd[0]];
+      var left = tmParts(dd0, kd[1]).filter(function (p, i) { return i !== +kd[2]; });
+      if (left.some(function (p) { return p[0] == null || p[1] == null; })) { tmDraft[kk] = left.length ? left : [[null, null]]; renderTemplates(); return; }
+      delete tmDraft[kk];
+      change(function () { dd0.ranges[kd[1]] = left; });
+      return;
     }
     if (t.hasAttribute('data-deld')) {
       var did = t.getAttribute('data-deld');
@@ -1387,11 +1469,7 @@
       if (t.checked && !(S.duties[d6].ranges[k6] || []).length) toast('Now write its times for ' + kindWord(k6) + 's.');
       return;
     }
-    if (t.hasAttribute('data-dt')) {
-      var d5 = t.getAttribute('data-dt'), k5 = t.getAttribute('data-kind'), rs = T.parseRanges(t.value);
-      if (t.value.trim() && !rs.length) { toast('Could not read those times. Write them like 06:30-10:30 & 11:30-14:00.'); t.value = T.rangesText(S.duties[d5].ranges[k5]); return; }
-      change(function () { var dd = S.duties[d5]; dd.ranges[k5] = rs; if (rs.length && dd.on) dd.on[k5] = true; }); return;
-    }
+    if (t.hasAttribute('data-tm')) { tmCommit(t.getAttribute('data-tm').split('|').slice(0, 2).join('|')); return; }
     if (t.hasAttribute('data-sheet')) { var k = t.getAttribute('data-sheet'); change(function () { S.settings.sheets[k] = t.value; }); return; }
     if (t.hasAttribute('data-slot')) {
       var v = t.value, sk = t.getAttribute('data-slot'), sp = sk.split(':');
@@ -1477,7 +1555,10 @@
       document.addEventListener('dblclick', function (e) { var c = e.target.closest('#crewList .crew[data-crew]'); if (c) { clearPicks(); openCard(c.getAttribute('data-crew'), day() ? 'day' : 'profile'); } });
       window.addEventListener('scroll', closeCtx, true); window.addEventListener('resize', closeCtx);
       document.addEventListener('change', onChange);
-      document.addEventListener('input', onInput);
+      document.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('tm')) return tmInput(e.target); onInput(e); });
+      /* a click into a time field selects it all, so what is typed replaces it */
+      document.addEventListener('mousedown', function (e) { var el = e.target; if (el.classList && el.classList.contains('tm') && !el.disabled) { e.preventDefault(); el.focus(); el.select(); } });
+      document.addEventListener('focusin', function (e) { var el = e.target; if (el.classList && el.classList.contains('tm')) el.select(); });
       document.addEventListener('dragstart', onDragStart);
       document.addEventListener('dragover', onDragOver);
       document.addEventListener('dragleave', onDragLeave);
@@ -1490,6 +1571,14 @@
       $('#dlg').addEventListener('cancel', function () { dlgHandler = null; });
       $('#dlgForm').addEventListener('submit', function (e) { e.preventDefault(); if (dlgHandler) dlgHandler('ok'); });   /* Enter in a field */
       document.addEventListener('keydown', function (e) {
+        var tk = e.target && e.target.classList && e.target.classList.contains('tm');
+        if (tk) {
+          if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); tmNext(e.target, e.shiftKey); return; }
+          /* nothing but digits and moving about */
+          if (e.key.length === 1 && !/\d/.test(e.key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return; }
+          /* a digit typed into a finished time ("11:30") starts it again */
+          if (/^\d$/.test(e.key) && /:/.test(e.target.value) && e.target.selectionStart === e.target.selectionEnd) e.target.value = '';
+        }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
         var typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.classList.contains('rowpick');
         if ((e.key === 'Delete' || e.key === 'Backspace') && ui.tab === 'board' && !$('#dlg').open && !typing && onDayPicked().length) { e.preventDefault(); removePicked(); return; }

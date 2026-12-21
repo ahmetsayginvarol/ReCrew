@@ -545,7 +545,7 @@ test('turnaround day: tick the kinds of day a duty runs on in Templates; a turna
   let S = await state();
   const water = Object.values(S.duties).find(d => d.name === 'SHORESIDE WATER STATION');
   assert.strictEqual(await page.locator('input[data-don="' + water.id + '"][data-kind="sea"]').isChecked(), false);
-  assert.ok(await page.locator('input[data-dt="' + water.id + '"][data-kind="sea"]').isDisabled());
+  assert.ok(await page.locator('input[data-tm="' + water.id + '|sea|0|0"]').isDisabled());
   /* water station: port days only */
   await page.locator('input[data-don="' + water.id + '"][data-kind="turn"]').uncheck();
   /* a duty for turnaround days only */
@@ -555,7 +555,11 @@ test('turnaround day: tick the kinds of day a duty runs on in Templates; a turna
   await page.fill('input[data-dn="' + nd.id + '"]', 'WHEELCHAIR ASSISTANCE'); await page.press('input[data-dn="' + nd.id + '"]', 'Tab');
   await page.locator('input[data-don="' + nd.id + '"][data-kind="sea"]').uncheck();
   await page.locator('input[data-don="' + nd.id + '"][data-kind="port"]').uncheck();
-  await page.fill('input[data-dt="' + nd.id + '"][data-kind="turn"]', '07:00-10:30'); await page.press('input[data-dt="' + nd.id + '"][data-kind="turn"]', 'Tab');
+  /* digits only: 700 is 07:00, the cursor moves on after four digits */
+  await page.click('input[data-tm="' + nd.id + '|turn|0|0"]');
+  await page.keyboard.type('700');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('1030');
   await page.locator('#tab-templates table.grid').first().screenshot({ path: path.join(SHOTS, 'templates-kinds.png') });
   S = await state();
   const wc = S.duties[nd.id];
@@ -579,6 +583,52 @@ test('turnaround day: tick the kinds of day a duty runs on in Templates; a turna
   await page.fill('#dayPick', '2026-12-07'); await page.dispatchEvent('#dayPick', 'change');
   await page.waitForSelector('#dayPill.sea');
   assert.ok(!(await page.locator('.dline .dn .t').allInnerTexts()).includes('WHEELCHAIR ASSISTANCE'));
+});
+
+test('template hours: digits only, corrected as typed, nothing wrong is saved', async () => {
+  await page.click('[data-tab="templates"]');
+  let S = await state();
+  const lunch = Object.values(S.duties).find(d => d.name === 'LUNCH MDR');
+  const f = (i, j) => page.locator('input[data-tm="' + lunch.id + '|sea|' + i + '|' + j + '"]');
+  /* letters and signs do not go in; 4 digits jump to the end time, 4 more to the next field and save */
+  await f(0, 0).click();
+  await page.keyboard.type('ab-:1');
+  assert.strictEqual(await f(0, 0).inputValue(), '1');
+  await page.keyboard.type('130');
+  assert.strictEqual(await f(0, 0).inputValue(), '11:30');
+  await page.keyboard.type('1500');
+  S = await state();
+  assert.deepStrictEqual(S.duties[lunch.id].ranges.sea, [[690, 900]]);
+  assert.strictEqual(await f(0, 1).inputValue(), '15:00');
+  /* an end before the start is refused and shown */
+  await f(0, 1).click();
+  await page.keyboard.type('11');
+  await page.keyboard.press('Enter');
+  assert.ok(await f(0, 1).evaluate(el => el.classList.contains('bad')));
+  assert.match(await page.locator('#toast').innerText(), /Ends before it starts/);
+  S = await state();
+  assert.deepStrictEqual(S.duties[lunch.id].ranges.sea, [[690, 900]], 'not saved');
+  await f(0, 1).click(); await page.keyboard.type('1430'); 
+  S = await state();
+  assert.deepStrictEqual(S.duties[lunch.id].ranges.sea, [[690, 870]]);
+  /* a second part; overlapping is refused; a time that can't be is refused */
+  await page.click('[data-tmadd="' + lunch.id + '|sea"]');
+  await page.keyboard.type('1400');
+  await page.keyboard.type('1600');
+  assert.match(await page.locator('#toast').innerText(), /overlap/);
+  S = await state();
+  assert.deepStrictEqual(S.duties[lunch.id].ranges.sea, [[690, 870]]);
+  await f(1, 0).click(); await page.keyboard.type('1500');
+  S = await state();
+  assert.deepStrictEqual(S.duties[lunch.id].ranges.sea, [[690, 870], [900, 960]]);
+  await f(1, 1).click(); await page.keyboard.type('2575');
+  assert.ok(await f(1, 1).evaluate(el => el.classList.contains('bad')));
+  assert.match(await page.locator('#toast').innerText(), /No such time/);
+  await page.locator('#tab-templates table.grid').first().screenshot({ path: path.join(SHOTS, 'template-hours.png') });
+  /* remove the second part */
+  await page.click('[data-tmdel="' + lunch.id + '|sea|1"]');
+  S = await state();
+  assert.deepStrictEqual(S.duties[lunch.id].ranges.sea, [[690, 870]]);
 });
 
 test('no script errors', () => { assert.deepStrictEqual(errors, []); });
