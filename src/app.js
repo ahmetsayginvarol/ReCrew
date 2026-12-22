@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.4.2';
+  var KEY = 'crewAssigner.v1', VERSION = '3.5';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -578,11 +578,33 @@
     var onSt = document.body.getAttribute('data-tab') === 'st';
     $('.go', bar).classList.toggle('gone', !(isPhone() && !onSt));
     if (n) $('#selTxt').textContent = isPhone() ? (onSt ? n + ' selected · tap a station' : n + ' selected') : n + ' selected · click a station to place them, or drag';
+    /* which shift: on a phone the groups are on the other tab, so it is written in the bar */
+    var sh = selShifts();
+    $('#selShift').textContent = sh.length ? (sh.length === 1 ? 'Shift: ' : 'Shifts: ') + sh.map(function (b) { var h = nameIsTime(b) ? '' : groupHours(b); return groupName(b) + (h ? ' · ' + h : ''); }).join(' / ') : '';
+    $('#selShift').hidden = !n || !sh.length;
+  }
+  function selShifts() {
+    var seen = {}, out = [];
+    var em = {}; if (selected.size) S.entries.forEach(function (x) { if (selected.has(x.id)) em[x.id] = x; });
+    selected.forEach(function (id) { var e = em[id], b = e && BM[e.blockKey]; if (b && !seen[b.key]) { seen[b.key] = 1; out.push(b); } });
+    return out;
+  }
+  /* the selected crew's shift group blinks in the list, so you see where they come from */
+  function markShifts() {
+    var keys = {}; selShifts().forEach(function (b) { keys[b.key] = 1; });
+    var first = null;
+    $$('#groups .gbtn').forEach(function (g) {
+      var ks = (g.getAttribute('data-k') || '').split('#'), on = ks.some(function (k) { return keys[k]; });
+      if (on && !g.classList.contains('shiftfind')) { g.classList.remove('shiftfind'); void g.offsetWidth; }
+      g.classList.toggle('shiftfind', on); if (on && !first) first = g;
+    });
+    $$('#pool .grp').forEach(function (g) { var h = $('.grp-h', g); g.classList.toggle('shiftfind', !!(h && keys[h.getAttribute('data-grp')])); });
+    if (first && !isPhone()) { var box = $('#groups'), r = first.getBoundingClientRect(), rb = box.getBoundingClientRect(); if (r.top < rb.top || r.bottom > rb.bottom) first.scrollIntoView({ block: 'nearest' }); }
   }
   function refreshSelClasses() {
     $$('.chip').forEach(function (c) { c.classList.toggle('sel', selected.has(c.getAttribute('data-id'))); });
     $$('.st').forEach(function (c) { c.classList.toggle('armed', selected.size > 0); });
-    renderSelBar(); fitFromSelection();
+    renderSelBar(); markShifts(); fitFromSelection();
   }
 
   /* ------------------------------------------------------------ crew history */
