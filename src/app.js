@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.4';
+  var KEY = 'crewAssigner.v1', VERSION = '3.4.1';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -155,14 +155,14 @@
   var SVC_WIN = { breakfast: [5 * 60, 11 * 60 + 30], lunch: [10 * 60 + 30, 17 * 60] };
   function hoursText(e) { var b = BM[e.blockKey]; return dayText(e.hours || (b ? [b.title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ') : ''), S.meta && S.meta.dayKind); }
   /* [[from, to], …] in minutes for this service; a header with only a check-in time ("06:30 AM") runs to the end of the service */
-  function rangesOf(e, k) {
+  function rangesOf(e, k, raw) {
     var w = SVC_WIN[k || S.ui.session], t = normTimes(hoursText(e)), out = [], m, any = false;
     var re = /(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?\s*(?:-|–|till|to|until)\s*(?:(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?|(end))/ig;
     while ((m = re.exec(t))) {
       any = true;
       var a, b;
       if (m[7]) { a = mins(m[1], m[2], m[3]); b = w[1]; } else { var r = rangeMins(m[1], m[2], m[3], m[4], m[5], m[6]); a = r[0]; b = r[1]; }
-      a = Math.max(a, w[0]); b = Math.min(b, w[1]);
+      if (!raw) { a = Math.max(a, w[0]); b = Math.min(b, w[1]); }   /* raw: the real hours, not cut to the service */
       if (b - a >= 30) out.push([a, b]);
     }
     if (!any) { var s0 = firstMins(t); if (s0 >= w[0] && s0 < w[1] - 30) out.push([s0, w[1]]); }
@@ -1530,29 +1530,59 @@
     var d = new Date(m[2] + ' ' + m[1] + ', ' + m[3] + ' 12:00'); if (isNaN(d)) return '';
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   }
+  function tMin(s) { var m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; }
+  function fmtMin(x) { return ('0' + Math.floor(x / 60)).slice(-2) + ':' + ('0' + x % 60).slice(-2); }
+  /* 'done': their shift ends at or before the drill; 'later': starts after it; 'break': off at that moment between two parts */
+  function atDrill(k, T) {
+    if (T == null) return '';
+    var rs = []; S.entries.forEach(function (e) { if (pkey(e.name) === k && inSessionPlain(e, S.ui.session)) rs = rs.concat(rangesOf(e, null, true)); });
+    if (!rs.length) return '';
+    if (rs.some(function (r) { return r[0] <= T && T < r[1]; })) return '';
+    var end = Math.max.apply(null, rs.map(function (r) { return r[1]; })), start = Math.min.apply(null, rs.map(function (r) { return r[0]; }));
+    if (end <= T) return 'done:' + fmtMin(end);
+    if (start > T) return 'later:' + fmtMin(start);
+    var back = Math.min.apply(null, rs.filter(function (r) { return r[0] > T; }).map(function (r) { return r[0]; }));
+    return 'break:' + fmtMin(back);
+  }
+  /* who is ticked: on the list, minus those who finished before the drill, plus your own changes */
+  function drillPick(d) {
+    var T = tMin(d.time); d.ex = {};
+    Object.keys(d.found || {}).forEach(function (k) {
+      if (d.off && d.off[k]) return;
+      if (/^done/.test(atDrill(k, T)) && !(d.on && d.on[k])) return;
+      d.ex[k] = d.found[k];
+    });
+    Object.keys(d.on || {}).forEach(function (k) { if (!(d.off && d.off[k])) d.ex[k] = d.on[k]; });
+  }
   var drillDraft = null;
   function openDrill() {
     if (!S.entries.length) { toast('Load today\'s schedule first.'); return; }
     var d = drillOf();
     drillDraft = d ? JSON.parse(JSON.stringify(d)) : { time: S.ui.drillTime || '09:30', ex: {}, file: '', maybe: {} };
+    var dd = drillDraft; if (!dd.found) { dd.found = JSON.parse(JSON.stringify(dd.ex)); dd.on = {}; dd.off = {}; } dd.maybe = dd.maybe || {}; dd.on = dd.on || {}; dd.off = dd.off || {};
     $('#drTime').value = drillDraft.time;
     $('#drSv').textContent = svcLabel().toLowerCase();
     renderDrill();
     if (!$('#dlgDrill').open) $('#dlgDrill').showModal();
   }
   function renderDrill() {
-    var d = drillDraft, keys = Object.keys(d.ex), mk = Object.keys(d.maybe || {});
+    var d = drillDraft, keys = Object.keys(d.ex), mk = Object.keys(d.maybe || {}), T = tMin(d.time);
     index();
     var byK = {}; S.entries.forEach(function (e) { var k = pkey(e.name); if (!byK[k] && inSessionPlain(e, S.ui.session)) byK[k] = e; });
     function row(k, on, tag) {
       var e = byK[k], s = e && S.assigns[S.ui.session][e.id] && SM[S.assigns[S.ui.session][e.id]];
-      return '<label class="rv-row' + (tag ? ' warn' : '') + '"><input type="checkbox" data-drk="' + esc(k) + '"' + (on ? ' checked' : '') + '><span class="rv-n"><b>' + esc(e ? e.name : (d.ex[k] || d.maybe[k] || k)) + '</b>' + (tag ? '<small>' + tag + '</small>' : (e ? '<small>' + esc(shiftOf(e)) + '</small>' : '')) + '</span><span class="rv-st">' + (s ? esc(s.name) : '') + '</span></label>';
+      var at = atDrill(k, T), note = at ? { done: 'finishes ' , later: 'starts ', 'break': 'on a break, back at ' }[at.split(':')[0]] + at.slice(at.indexOf(':') + 1) : '';
+      if (at && /^done/.test(at)) note = 'finishes at ' + at.slice(5) + ', before the drill';
+      var sub = (e ? shiftOf(e) : '') + (note && !/^done/.test(at) ? ' · ' + note : '');
+      return '<label class="rv-row' + (tag || (at && !/^done/.test(at)) ? ' warn' : '') + '"><input type="checkbox" data-drk="' + esc(k) + '"' + (on ? ' checked' : '') + '><span class="rv-n"><b>' + esc(e ? e.name : (d.ex[k] || d.maybe[k] || k)) + '</b>' + (tag ? '<small>' + tag + '</small>' : '<small>' + esc(/^done/.test(at) ? (e ? shiftOf(e) + ' · ' : '') + note : sub) + '</small>') + '</span><span class="rv-st">' + (s ? esc(s.name) : '') + '</span></label>';
     }
     var h = d.file ? '<p class="rv-sum"><b>' + esc(d.file) + '</b>' + (d.warn ? '<br><span class="dr-warn">' + esc(d.warn) + '</span>' : '') + '</p>' : '<p class="rv-sum">Load the exemption list (PDF or Excel). The app finds the ' + esc(svcLabel().toLowerCase()) + ' crew on it; everyone else is at their muster station.</p>';
     if (d.file || keys.length) {
       h += section('staying at work (on the list)', 'ok', keys.map(function (k) { return row(k, true); }), true);
+      var gone = Object.keys(d.found || {}).filter(function (k) { return !d.ex[k] && /^done/.test(atDrill(k, T)); });
+      h += section('finished before the drill (left out)', 'done', gone.map(function (k) { return row(k, false); }), false, 'On the list, but their shift ends before ' + esc(d.time) + '. Tick anyone who should still be counted.');
       h += section('maybe: name spelt a little differently', 'warn', mk.filter(function (k) { return !d.ex[k]; }).map(function (k) { return row(k, false, 'on the list as a near match: tick if it is them'); }), true);
-      var others = Object.keys(byK).filter(function (k) { return !d.ex[k] && !(d.maybe || {})[k]; }).sort(function (a, b) { return byK[a].name.localeCompare(byK[b].name); });
+      var others = Object.keys(byK).filter(function (k) { return !d.ex[k] && !(d.maybe || {})[k] && !(d.found || {})[k]; }).sort(function (a, b) { return byK[a].name.localeCompare(byK[b].name); });
       h += section('not on the list: add someone by hand', 'new', others.map(function (k) { return row(k, false); }), false);
     }
     var wasOpen = {}, sc = $('#drBody').scrollTop; $$('#drBody details').forEach(function (x) { wasOpen[x.className] = x.open; });
@@ -1561,21 +1591,26 @@
     $('#drBody').scrollTop = sc;
     var n = keys.length;
     $('#drGo').textContent = n ? 'Assign ' + n + ' crew for the drill' : 'Assign for the drill';
+    var nGone = Object.keys(d.found || {}).filter(function (k) { return !d.ex[k] && /^done/.test(atDrill(k, T)); }).length;
+    $('#drSum').textContent = d.file ? Object.keys(d.found || {}).length + ' on the list for ' + svcLabel().toLowerCase() + (nGone ? ', ' + nGone + (nGone === 1 ? ' finishes' : ' finish') + ' before ' + d.time + (nGone === 1 ? ' and is' : ' and are') + ' left out' : '') + '.' : '';
     $('#drGo').disabled = !n;
     $('#drDel').hidden = !drillOf();
   }
   function drillTick(k, on) {
     var e = S.entries.filter(function (x) { return pkey(x.name) === k; })[0];
-    if (on) drillDraft.ex[k] = e ? e.name : k; else delete drillDraft.ex[k];
-    renderDrill();
+    var d = drillDraft;
+    if (on) { delete d.off[k]; if (!d.found[k] || /^done/.test(atDrill(k, tMin(d.time)))) d.on[k] = e ? e.name : k; }
+    else { delete d.on[k]; if (d.found[k]) d.off[k] = 1; }
+    drillPick(d); renderDrill();
   }
   function loadExempt(f) {
     toast('Reading ' + f.name + '…');
     fileText(f).then(function (text) {
       if (toks(text).length < 20) { toast('No text in that file (a scanned picture?). Use the PDF or Excel the safety office sends.'); return; }
       var r = matchExempt(text, S.ui.session), d = drillDraft;
-      d.file = f.name; d.ex = {}; d.maybe = {};
-      r.sure.forEach(function (e) { d.ex[pkey(e.name)] = e.name; });
+      d.file = f.name; d.found = {}; d.on = {}; d.off = {}; d.maybe = {};
+      r.sure.forEach(function (e) { d.found[pkey(e.name)] = e.name; });
+      drillPick(d);
       r.maybe.forEach(function (e) { d.maybe[pkey(e.name)] = e.name; });
       var li = listDate(text), iso = S.meta && S.meta.iso;
       d.warn = li && iso && li !== iso ? 'This list is for ' + longDate(li) + ', the schedule is for ' + S.meta.dateText + '.' : '';
@@ -1592,7 +1627,7 @@
       var k = pkey(e.name); if (!d.ex[k]) return;
       if (A[e.id]) keep[e.id] = A[e.id]; else if (!old && reg[e.id]) keep[e.id] = reg[e.id];
     });
-    d.assign = keep; d.at = Date.now(); delete d.maybe;
+    d.assign = keep; d.at = Date.now();
     S.drills = S.drills || {}; S.drills[drillKey()] = d;
     var ks = Object.keys(S.drills).sort(); while (ks.length > 30) delete S.drills[ks.shift()];
     $('#dlgDrill').close();
@@ -2108,7 +2143,7 @@
   });
   $('#drFile').addEventListener('change', function () { var f = this.files[0]; this.value = ''; if (f) loadExempt(f); });
   $('#drBody').addEventListener('change', function (ev) { var c = ev.target.closest('[data-drk]'); if (c) drillTick(c.getAttribute('data-drk'), c.checked); });
-  $('#drTime').addEventListener('change', function () { if (drillDraft) drillDraft.time = this.value; });
+  $('#drTime').addEventListener('change', function () { if (drillDraft) { drillDraft.time = this.value || '09:30'; drillPick(drillDraft); renderDrill(); } });
   $('#rvDay').addEventListener('change', function () { openRepeat(otherDays()[+this.value]); });
   $('#rvBody').addEventListener('change', countReview);
   $('#rvSmart').addEventListener('change', countReview);

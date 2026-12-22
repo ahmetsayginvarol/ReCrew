@@ -608,3 +608,4 @@ body.drill #side { box-shadow: inset 3px 0 0 #d9534f; }
 .pp.pdrill .ph-k, .pp.pdrill h1 { color: #b03a2e; }
 #dlgDrill .rv-opt { justify-content: space-between; }
 #dlgDrill .dr-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.rv-sec.done > summary { background: #eef0f2; color: #555; }
