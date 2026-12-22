@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.6';
+  var KEY = 'crewAssigner.v1', VERSION = '3.6.1';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -375,19 +375,19 @@
     if (e.role) tags += '<i class="t role">' + esc(e.role) + '</i>';
     e.tags.forEach(function (t) { tags += '<i class="t">' + esc(t) + '</i>'; });
     var other = otherPlaces(e), sub = [];
-    if (other.length) tags += '<i class="t dupt" title="Same name is also placed elsewhere">⚠ also ' + esc(other.join(', ')) + '</i>';
+    if (other.length) tags += '<i class="t dupt">⚠ also ' + esc(other.join(', ')) + '</i>';
     if (showSvc && b) sub.push(b.title.length > 34 ? b.title.slice(0, 33) + '…' : b.title);
     if (e.hours) sub.push(e.hours);
     if (e.paper) sub.push('paper: ' + e.paper);
     if (e.note) sub.push(e.note);
     var rmk = remarkOf(e), ci = checkin(e);
-    if (ci) tags += '<i class="t cin" title="Checked in by ' + esc(ci.by || '') + '">✓ ' + esc(hm2(ci.t)) + '</i>';
+    if (ci) tags += '<i class="t cin">✓ ' + esc(hm2(ci.t)) + '</i>';
     var tip = e.name + (rmk ? '\n📝 ' + rmk : '') + (b ? '\n' + b.title : '') + (e.roleNote ? '\n' + e.roleNote : '') + (e.tables ? '\nTables: ' + e.tables : '') + '\n(' + e.sheet + ', row ' + e.row + ')' + (usualText(pkey(e.name)) ? '\n' + usualText(pkey(e.name)) : '');
     return '<div class="chip' + (selected.has(e.id) ? ' sel' : '') + (e.lead ? ' lead' : '') + (other.length ? ' dup' : '') + '" ' + (CANDRAG ? 'draggable="true" ' : '') + 'data-id="' + esc(e.id) + '" style="--c:' + col + '" aria-label="' + esc(tip) + '">' +
       '<div class="l1"><span class="n">' + esc(e.name) + '</span>' + tags + '</div>' +
       (sub.length ? '<div class="l2">' + esc(sub.join(' · ')) + '</div>' : '') +
-      (rmk ? '<div class="rmk" data-act="remark" title="Remark: click to change">' + esc(rmk) + '</div>' : '') +
-      (inStation ? '<button class="x" data-act="unassign" title="Back to the list">×</button>' : '<button class="mo" data-act="more" title="More">⋯</button>') + '</div>';
+      (rmk ? '<div class="rmk" data-act="remark">' + esc(rmk) + '</div>' : '') +
+      (inStation ? '<button class="x" data-act="unassign" aria-label="Back to the list">×</button>' : '<button class="mo" data-act="more" aria-label="More">⋯</button>') + '</div>';
   }
 
   /* ----------------------------------------------------------------- render */
@@ -565,7 +565,7 @@
       var state = !es.length ? 'empty' : (s.cap && es.length < s.cap ? 'short' : 'ok');
       var small = z.w < 100 || z.h < 70;
       if (z.box) cstates[k] = s.req && !es.length ? 'need' : state;
-      zs += '<div class="mz st k-' + k + ' ' + state + (s.req && !es.length ? ' need' : '') + (small ? ' small' : '') + (z.box ? ' curved' : '') + (selected.size ? ' armed' : '') + '" data-st="' + esc(s.id) + '" style="' + FloorMap.pct(z) + '" title="' + esc(s.name + (es.length ? ': ' + es.map(function (e) { return e.name; }).join(', ') : ' (nobody yet)') + (function () { var sf = es.length ? staffing(es) : null; return sf && sf.segs.length > 1 ? '\nOn station: ' + staffText(sf) : ''; })()) + '">' +
+      zs += '<div class="mz st k-' + k + ' ' + state + (s.req && !es.length ? ' need' : '') + (small ? ' small' : '') + (z.box ? ' curved' : '') + (selected.size ? ' armed' : '') + '" data-st="' + esc(s.id) + '" style="' + FloorMap.pct(z) + '" aria-label="' + esc(s.name + (es.length ? ': ' + es.map(function (e) { return e.name; }).join(', ') : ' (nobody yet)') + (function () { var sf = es.length ? staffing(es) : null; return sf && sf.segs.length > 1 ? '\nOn station: ' + staffText(sf) : ''; })()) + '">' +
         (z.box ? '<div class="mz-in" style="' + FloorMap.innerPct(z) + '">' : '') +
         '<div class="mz-h st-h"><b class="nm">' + esc(s.name) + '</b>' + (s.req ? '<span class="req" title="' + REQ_TIP + '">*</span>' : '') + '<span class="fit"></span><span class="cnt">' + es.length + (s.cap ? '/' + s.cap : '') + '</span></div>' +
         '<div class="mz-n">' + es.map(function (e) { return '<span class="chip mini" ' + (CANDRAG ? 'draggable="true" ' : '') + 'data-id="' + esc(e.id) + '" style="--c:' + COLORS[((BM[e.blockKey] || {}).color || 0) % COLORS.length] + '" aria-label="' + esc(e.name + (remarkOf(e) ? '\n📝 ' + remarkOf(e) : '')) + '">' + (remarkOf(e) ? '<b class="rdot"></b>' : '') + esc(shortName(e.name)) + '</span>'; }).join('') + '</div>' + (z.box ? '</div>' : '') + '</div>';
