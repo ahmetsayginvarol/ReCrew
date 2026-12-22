@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.4.1';
+  var KEY = 'crewAssigner.v1', VERSION = '3.4.2';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -1664,9 +1664,9 @@
   }
   function drillBanner() {
     if (!DRILL) return '';
-    var n = S.entries.filter(function (e) { return DRILL.ex[pkey(e.name)] && inSession(e); }).length;
+    var u = {}; S.entries.forEach(function (e) { if (DRILL.ex[pkey(e.name)] && inSession(e)) u[pkey(e.name)] = 1; }); var n = Object.keys(u).length;
     return '<div class="drillbar"><span>🚨 <b>Drill board · ' + esc(DRILL.time) + '</b> · ' + n + ' crew staying at work. Only they are shown; your regular board is kept.</span>' +
-      '<button class="btn sm" data-act="drilledit">Edit list / time</button><button class="btn sm primary" data-act="drillexit">Back to the regular board</button></div>';
+      '<button class="btn sm drplain" data-act="drilledit">Edit list / time</button><button class="btn sm drcancel" data-act="drdel">✕ Cancel the drill</button><button class="btn sm primary" data-act="drillexit">Back to the regular board</button></div>';
   }
 
   /* ---- notes for the next day: printed on the crew sheet and the floor map page */
@@ -2039,7 +2039,7 @@
       else if (act === 'drilledit') { openDrill(); }
       else if (act === 'drillexit') { leaveDrill(); }
       else if (act === 'drgo') { saveDrill(); }
-      else if (act === 'drdel') { if (window.confirm('Delete the drill for ' + svcLabel().toLowerCase() + ' today?')) { leaveDrill(true); delete S.drills[drillKey()]; $('#dlgDrill').close(); save(); renderAll(); } }
+      else if (act === 'drdel') { var dk = drillOf(); if (dk && window.confirm('Cancel the ' + dk.time + ' drill for ' + svcLabel().toLowerCase() + '?\n\nIts list and drill assignments are deleted. Your regular board stays as it is.')) { leaveDrill(true); delete S.drills[drillKey()]; if ($('#dlgDrill').open) $('#dlgDrill').close(); save(); renderAll(); toast('Drill cancelled.'); } }
       else if (act === 'drfile') { $('#drFile').click(); }
       else if (DRILL && /^(repeatlast|days|smart)$/.test(act)) { toast('Not on the drill board. Go back to the regular board first.'); }
       else if (act === 'smart') { $('#expMenu').classList.remove('open'); openSmart(); }

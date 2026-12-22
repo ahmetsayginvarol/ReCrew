@@ -609,3 +609,6 @@ body.drill #side { box-shadow: inset 3px 0 0 #d9534f; }
 #dlgDrill .rv-opt { justify-content: space-between; }
 #dlgDrill .dr-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .rv-sec.done > summary { background: #eef0f2; color: #555; }
+.btn.drcancel { color: #b03a2e; border-color: #d9534f; background: #fff; }
+.btn.drcancel:hover { background: #fdecea; }
+.btn.drplain { color: #16202b; border-color: #cfd7df; background: #fff; }
