@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.5';
+  var KEY = 'crewAssigner.v1', VERSION = '3.6';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -383,7 +383,7 @@
     var rmk = remarkOf(e), ci = checkin(e);
     if (ci) tags += '<i class="t cin" title="Checked in by ' + esc(ci.by || '') + '">✓ ' + esc(hm2(ci.t)) + '</i>';
     var tip = e.name + (rmk ? '\n📝 ' + rmk : '') + (b ? '\n' + b.title : '') + (e.roleNote ? '\n' + e.roleNote : '') + (e.tables ? '\nTables: ' + e.tables : '') + '\n(' + e.sheet + ', row ' + e.row + ')' + (usualText(pkey(e.name)) ? '\n' + usualText(pkey(e.name)) : '');
-    return '<div class="chip' + (selected.has(e.id) ? ' sel' : '') + (e.lead ? ' lead' : '') + (other.length ? ' dup' : '') + '" ' + (CANDRAG ? 'draggable="true" ' : '') + 'data-id="' + esc(e.id) + '" style="--c:' + col + '" title="' + esc(tip) + '">' +
+    return '<div class="chip' + (selected.has(e.id) ? ' sel' : '') + (e.lead ? ' lead' : '') + (other.length ? ' dup' : '') + '" ' + (CANDRAG ? 'draggable="true" ' : '') + 'data-id="' + esc(e.id) + '" style="--c:' + col + '" aria-label="' + esc(tip) + '">' +
       '<div class="l1"><span class="n">' + esc(e.name) + '</span>' + tags + '</div>' +
       (sub.length ? '<div class="l2">' + esc(sub.join(' · ')) + '</div>' : '') +
       (rmk ? '<div class="rmk" data-act="remark" title="Remark: click to change">' + esc(rmk) + '</div>' : '') +
@@ -496,7 +496,13 @@
     });
     var only = S.ui.sel && S.ui.sel.length ? '<div class="onlybar"><span>Showing only <b>' + esc(groups.filter(function (g) { return selHas(g.keys); }).map(function (g) { return groupName(g.b); }).join(', ')) + '</b></span><button class="btn primary sm" data-act="grp" data-k="">Show everyone</button></div>' : '';
     setTimeout(updateJump, 0);
-    $('#pool').innerHTML = only + (html || '<div class="none" style="padding-top:20px">' + (S.entries.length ? (q ? 'Nobody matches “' + esc(q) + '”.' : 'Nobody to show.') : '') + '</div>') + '<div class="wm">' + esc(CREDIT) + '</div>';
+    var ph = '';
+    if (q) {
+      var hits = S.entries.filter(function (e) { return isPlaced(e) && baseVisible(e) && matches(e, q); });
+      if (hits.length) ph = '<div class="qplaced"><b>Already placed</b>' + hits.slice(0, 8).map(function (e) { var s = stationOf(e); return '<button class="qp" data-act="findchip" data-id="' + esc(e.id) + '"><span>' + esc(e.name) + '</span><em>' + esc(s ? s.name : '') + ' ▸</em></button>'; }).join('') + (hits.length > 8 ? '<small>+' + (hits.length - 8) + ' more, blinking on the stations</small>' : '') + '</div>';
+      if (hits.length && !html) html = ' ';
+    }
+    $('#pool').innerHTML = only + ph + (html || '<div class="none" style="padding-top:20px">' + (S.entries.length ? (q ? 'Nobody matches “' + esc(q) + '”.' : 'Nobody to show.') : '') + '</div>') + '<div class="wm">' + esc(CREDIT) + '</div>';
   }
 
   /* when the names are below what is visible, offer a one-tap jump to them */
@@ -536,6 +542,7 @@
       html += '</div></div>';
     });
     $('#board').innerHTML = html + '<div class="wm">' + esc(CREDIT) + ' · v' + VERSION + '</div>';
+    markSearch();
     fitFromSelection(); if (typeof DB !== 'undefined') renderDb();
   }
   function cardHTML(s, ents, multi) {
@@ -561,7 +568,7 @@
       zs += '<div class="mz st k-' + k + ' ' + state + (s.req && !es.length ? ' need' : '') + (small ? ' small' : '') + (z.box ? ' curved' : '') + (selected.size ? ' armed' : '') + '" data-st="' + esc(s.id) + '" style="' + FloorMap.pct(z) + '" title="' + esc(s.name + (es.length ? ': ' + es.map(function (e) { return e.name; }).join(', ') : ' (nobody yet)') + (function () { var sf = es.length ? staffing(es) : null; return sf && sf.segs.length > 1 ? '\nOn station: ' + staffText(sf) : ''; })()) + '">' +
         (z.box ? '<div class="mz-in" style="' + FloorMap.innerPct(z) + '">' : '') +
         '<div class="mz-h st-h"><b class="nm">' + esc(s.name) + '</b>' + (s.req ? '<span class="req" title="' + REQ_TIP + '">*</span>' : '') + '<span class="fit"></span><span class="cnt">' + es.length + (s.cap ? '/' + s.cap : '') + '</span></div>' +
-        '<div class="mz-n">' + es.map(function (e) { return '<span class="chip mini" ' + (CANDRAG ? 'draggable="true" ' : '') + 'data-id="' + esc(e.id) + '" style="--c:' + COLORS[((BM[e.blockKey] || {}).color || 0) % COLORS.length] + '" title="' + esc(e.name + (remarkOf(e) ? '\n📝 ' + remarkOf(e) : '')) + '">' + (remarkOf(e) ? '<b class="rdot"></b>' : '') + esc(shortName(e.name)) + '</span>'; }).join('') + '</div>' + (z.box ? '</div>' : '') + '</div>';
+        '<div class="mz-n">' + es.map(function (e) { return '<span class="chip mini" ' + (CANDRAG ? 'draggable="true" ' : '') + 'data-id="' + esc(e.id) + '" style="--c:' + COLORS[((BM[e.blockKey] || {}).color || 0) % COLORS.length] + '" aria-label="' + esc(e.name + (remarkOf(e) ? '\n📝 ' + remarkOf(e) : '')) + '">' + (remarkOf(e) ? '<b class="rdot"></b>' : '') + esc(shortName(e.name)) + '</span>'; }).join('') + '</div>' + (z.box ? '</div>' : '') + '</div>';
     });
     var html = '<div class="fm-wrap"><div class="fm">' + FloorMap.svg(cstates) + zs + '</div>' +
       '<div class="fm-legend"><span><i class="lg ok"></i>has crew</span><span><i class="lg short"></i>short of the number set</span><span><i class="lg empty"></i>nobody yet</span><span class="fm-tip">Drop names on an area, or select names and click it.</span></div></div>';
@@ -600,6 +607,76 @@
     });
     $$('#pool .grp').forEach(function (g) { var h = $('.grp-h', g); g.classList.toggle('shiftfind', !!(h && keys[h.getAttribute('data-grp')])); });
     if (first && !isPhone()) { var box = $('#groups'), r = first.getBoundingClientRect(), rb = box.getBoundingClientRect(); if (r.top < rb.top || r.bottom > rb.bottom) first.scrollIntoView({ block: 'nearest' }); }
+  }
+  /* ---- hover card: where the person comes from and where they have worked */
+  var hovT = null, hovId = null, CANHOVER = window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches;
+  function hoverHTML(e) {
+    var b = BM[e.blockKey], s = stationOf(e), rmk = remarkOf(e), k = pkey(e.name), sv = S.ui.session;
+    var hrs = e.hours || (b && !nameIsTime(b) ? groupHours(b) : '');
+    var h = '<div class="hv-n">' + esc(e.name) + (e.role ? ' <i class="t role">' + esc(e.role) + '</i>' : '') + '</div>';
+    h += '<div class="hv-r"><span>From the list</span><b style="--c:' + COLORS[((b || {}).color || 0) % COLORS.length] + '">' + esc(b ? (/\|ungrouped$/.test(b.key) ? 'Other crew (no header)' : b.title) : '—') + '</b></div>';
+    if (hrs) h += '<div class="hv-r"><span>Hours</span><b>' + esc(hrs) + '</b></div>';
+    h += '<div class="hv-r"><span>' + (DRILL ? 'Drill station' : 'Station') + '</span><b>' + (s ? esc(s.name) : '<em>not placed yet</em>') + '</b></div>';
+    if (e.tables) h += '<div class="hv-r"><span>Tables</span><b>' + esc(e.tables) + '</b></div>';
+    if (rmk) h += '<div class="hv-rmk">📝 ' + esc(rmk) + '</div>';
+    var cs = crewStats(k, sv), csAll = cs ? null : crewStats(k);
+    var c = cs || csAll;
+    if (c) {
+      var lbl = cs ? svcs(sv, c.total) : 'services';
+      h += '<div class="hv-h">History · ' + c.total + ' ' + lbl + (cs ? '' : ' (other service)') + '</div><div class="hv-st">' +
+        c.stations.slice(0, 4).map(function (x) { var w = Math.round(x.n / c.total * 100); return '<div><span>' + esc(x.st) + '</span><i><u style="width:' + w + '%"></u></i><em>×' + x.n + '</em></div>'; }).join('') + '</div>' +
+        '<div class="hv-last">Last: ' + c.recent.slice(0, 3).map(function (r) { return esc(shortDate(r.date)) + ' ' + esc(r.st); }).join(' · ') + '</div>';
+    } else h += '<div class="hv-h">History</div><div class="hv-last">No earlier days saved yet.</div>';
+    var other = otherPlaces(e); if (other.length) h += '<div class="hv-warn">⚠ Same name also placed at ' + esc(other.join(', ')) + '</div>';
+    if (e.sheet) h += '<div class="hv-src">Schedule: ' + esc(e.sheet) + ', row ' + esc(e.row) + '</div>';
+    return h;
+  }
+  function hideHover() { clearTimeout(hovT); hovId = null; if (typeof hovShown !== 'undefined') hovShown = null; var hv = $('#hov'); if (hv) hv.classList.remove('show'); }
+  function showHover(chip, x, y) {
+    var id = chip.getAttribute('data-id'), e = S.entries.filter(function (z) { return z.id === id; })[0]; if (!e) return;
+    var hv = $('#hov'); hv.innerHTML = hoverHTML(e); hv.classList.add('show');
+    var w = hv.offsetWidth, hh = hv.offsetHeight, px = x + 16, py = y + 14;
+    if (px + w > innerWidth - 8) px = Math.max(8, x - w - 12);
+    if (py + hh > innerHeight - 8) py = Math.max(8, y - hh - 12);
+    hv.style.left = px + 'px'; hv.style.top = py + 'px';
+  }
+  if (CANHOVER) {
+    var hovShown = null;
+    function hovAt(ev) {
+      var c = ev.target.closest && ev.target.closest('.chip[data-id]');
+      if (!c || dragNow || document.querySelector('dialog[open]') || ev.buttons) { if (hovId || hovShown) { hideHover(); hovShown = null; } return; }
+      var id = c.getAttribute('data-id');
+      if (hovShown === id) return;
+      clearTimeout(hovT); hovId = id;
+      if (hovShown) { hideHover(); hovShown = null; hovId = id; }
+      var x = ev.clientX, y = ev.clientY;
+      hovT = setTimeout(function () { if (hovId === id && c.isConnected) { showHover(c, x, y); hovShown = id; } }, 450);
+    }
+    document.addEventListener('mouseover', hovAt);
+    document.addEventListener('mousemove', hovAt, { passive: true });
+    ['mousedown', 'dragstart', 'scroll', 'wheel', 'keydown', 'contextmenu'].forEach(function (t) { document.addEventListener(t, hideHover, true); });
+    document.addEventListener('mouseleave', hideHover);
+  }
+
+  /* search: placed crew who match blink on the stations */
+  function markSearch() {
+    var q = query(), em = {}, first = null;
+    if (q) S.entries.forEach(function (e) { if (isPlaced(e) && matches(e, q)) em[e.id] = 1; });
+    $$('#board .chip[data-id]').forEach(function (c) {
+      var on = !!em[c.getAttribute('data-id')];
+      if (on && !c.classList.contains('qhit')) { void c.offsetWidth; }
+      c.classList.toggle('qhit', on); if (on && !first) first = c;
+    });
+    return first;
+  }
+  function findChip(id) {
+    if (isPhone() && document.body.getAttribute('data-tab') !== 'st') $('[data-act=tab-st]').click();
+    setTimeout(function () {
+      var c = $('#board .chip[data-id="' + id + '"]'); if (!c) return;
+      c.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      c.classList.remove('qfind'); void c.offsetWidth; c.classList.add('qfind');
+      setTimeout(function () { c.classList.remove('qfind'); }, 2600);
+    }, 60);
   }
   function refreshSelClasses() {
     $$('.chip').forEach(function (c) { c.classList.toggle('sel', selected.has(c.getAttribute('data-id'))); });
@@ -1986,6 +2063,9 @@
     ev.dataTransfer.setData('text/plain', JSON.stringify(ids)); ev.dataTransfer.effectAllowed = 'move';
     setTimeout(function () { c.classList.add('dragging'); showFit(ids.length === 1 ? ids[0] : null); }, 0);
   });
+  /* the dragged chip is often redrawn on drop, and then its dragend never reaches the page: end the drag on drop too */
+  document.addEventListener('drop', function () { setTimeout(function () { dragNow = false; setTimeout(updateJump, 50); }, 0); }, true);
+  document.addEventListener('mousemove', function (ev) { if (dragNow && !ev.buttons) dragNow = false; }, { passive: true, capture: true });
   document.addEventListener('dragend', function () { dragNow = false; setTimeout(updateJump, 50); fitFromSelection(); $$('.dragging').forEach(function (n) { n.classList.remove('dragging'); }); $$('.over').forEach(function (n) { n.classList.remove('over'); }); });
   document.addEventListener('dragenter', function (ev) {
     if (hasFiles(ev)) { dragDepth++; $('#veil').classList.add('show'); $('#empty').classList.add('hot'); return; }
@@ -2064,6 +2144,7 @@
       else if (act === 'drdel') { var dk = drillOf(); if (dk && window.confirm('Cancel the ' + dk.time + ' drill for ' + svcLabel().toLowerCase() + '?\n\nIts list and drill assignments are deleted. Your regular board stays as it is.')) { leaveDrill(true); delete S.drills[drillKey()]; if ($('#dlgDrill').open) $('#dlgDrill').close(); save(); renderAll(); toast('Drill cancelled.'); } }
       else if (act === 'drfile') { $('#drFile').click(); }
       else if (DRILL && /^(repeatlast|days|smart)$/.test(act)) { toast('Not on the drill board. Go back to the regular board first.'); }
+      else if (act === 'findchip') { findChip(actEl.getAttribute('data-id')); }
       else if (act === 'smart') { $('#expMenu').classList.remove('open'); openSmart(); }
       else if (act === 'rvgo') { applyReview(); }
       else if (act === 'rvmode') { S.ui.smartMode = actEl.getAttribute('data-mode'); save(); openSmart(S.ui.smartMode); }
@@ -2138,7 +2219,7 @@
     }
     else if (t.id === 'fileIn') { var f = t.files[0]; t.value = ''; handleFile(f); }
   });
-  $('#q').addEventListener('input', function () { renderSide(); renderTabs(); });
+  $('#q').addEventListener('input', function () { renderSide(); renderTabs(); var f = markSearch(); if (f && !isPhone()) { var r = f.getBoundingClientRect(); if (r.top < 60 || r.bottom > innerHeight) f.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
   $('#crewQ').addEventListener('input', renderCrew);
   $('#side').addEventListener('scroll', updateJump, { passive: true });
   window.addEventListener('resize', updateJump);
