@@ -31,9 +31,12 @@ test('a dinner moved onto the lunch shift is two places at once', () => {
   const c = M.checkDay(S, '2026-12-10').filter(x => x.rule === 'clash');
   assert.strictEqual(c.length, 1); assert.strictEqual(c[0].crew, 'a');
   assert.match(c[0].text, /Dinner 15:00-16:00/);
-  /* the minutes of the day follow it too */
-  const usual = M.minutesOn(S, 'b', '2026-12-10'), moved = M.minutesOn(S, 'a', '2026-12-10');
-  assert.strictEqual(usual - moved, (S.settings.dinner.to - S.settings.dinner.from) - (21 * 60 - 15 * 60));
+  /* the hours of the day follow it too, the hour of overlap counted once */
+  const lunch = 90 + 270, usual = M.minutesOn(S, 'b', '2026-12-10'), moved = M.minutesOn(S, 'a', '2026-12-10');
+  assert.strictEqual(usual, lunch + (S.settings.dinner.to - S.settings.dinner.from));
+  assert.strictEqual(moved, 90 + (21 * 60 - 11 * 60 - 30));
+  /* and the crew card's totals */
+  assert.strictEqual(M.crewTotals(S, 'a', '2026-12-10').d7, moved);
 });
 
 test('a new day from this team keeps moved dinners; Clear board forgets them', () => {
