@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.7';
+  var KEY = 'crewAssigner.v1', VERSION = '3.7.1';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -73,7 +73,8 @@
   var CREDIT = '© All rights reserved · Created by Ahmet Saygin VAROL';
   function sessStations() { return S.stations.filter(function (s) { return !s.sv || s.sv === S.ui.session; }); }
   function setAssign(m) { S.assign = m; if (DRILL) DRILL.assign = m; else S.assigns[S.ui.session] = m; }
-  var DRILL = null;   /* the drill of this day and service while its board is open */
+  var DRILL = null;
+  var RC_MARK = '<svg class="rc-mark pr" viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" fill="#0E2233"/> <rect x="34" y="2" width="28" height="28" rx="7" fill="#0C7A8C"/> <rect x="2" y="34" width="28" height="28" rx="7" fill="#0C7A8C"/> <rect x="34" y="34" width="28" height="28" rx="7" fill="#0E2233"/> <circle cx="48" cy="48" r="7.5" fill="#E0A100"/></svg>';   /* the ReCrew mark on printouts */   /* the drill of this day and service while its board is open */
   function svcLabel(k) { return SVC[k || S.ui.session] || ''; }
   /* "1:30" with no AM/PM in a dining schedule is 13:30: hours 1-4 written without a leading zero are afternoon.
      "05:30", "5:30" and anything with AM/PM keep their meaning. */
@@ -1837,7 +1838,7 @@
     var svcs = svcKeys.filter(function (k) { return BM[k] && placed.some(function (e) { return e.blockKey === k; }); }).map(function (k) { return BM[k]; });
     var printed = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     function header(kicker, title, big, bigLbl) {
-      return '<header class="ph"><div><div class="ph-k">' + esc(kicker) + '</div><h1>' + esc(title) + '</h1><div class="ph-s">' + sub + '</div></div>' +
+      return '<header class="ph"><div><div class="ph-k">' + RC_MARK + esc(kicker) + '</div><h1>' + esc(title) + '</h1><div class="ph-s">' + sub + '</div></div>' +
         (big !== null ? '<div class="ph-r"><div class="ph-n">' + big + '</div>' + esc(bigLbl) + '</div>' : '') + '</header>';
     }
     var foot = '<div class="pfoot"><span>Schedule subject to change. Questions? Ask your Restaurant Manager.</span><span class="pwm">' + esc(CREDIT) + '</span><span>Printed ' + esc(printed) + '</span></div>';

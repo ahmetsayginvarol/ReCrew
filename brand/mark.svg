@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ReCrew">
+  <rect x="2" y="2" width="28" height="28" rx="7" fill="#0E2233"/>
+  <rect x="34" y="2" width="28" height="28" rx="7" fill="#0C7A8C"/>
+  <rect x="2" y="34" width="28" height="28" rx="7" fill="#0C7A8C"/>
+  <rect x="34" y="34" width="28" height="28" rx="7" fill="#0E2233"/>
+  <circle cx="48" cy="48" r="7.5" fill="#E0A100"/>
+</svg>
