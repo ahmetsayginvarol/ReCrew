@@ -4,7 +4,7 @@
  *   crew     {id: {id, empNo, name, position, department, signOn, signOff, cabin, nationality,
  *                  fromList, active, notes, daysOff:[iso], aliases:[name key], dinner?: bool}}
  *   duties   {id: {id, name, sheet, ranges: {sea|port|turn: [[s,e]..]}, on: {sea|port|turn: bool}, target: {sea, port, turn}, order, half}}
- *   days     {iso: {iso, kind: 'sea'|'port'|'turn', port, assigns: [{id, crew, duty, ranges, lead, note}], dinner: {crewId: bool}, overrides: []}}
+ *   days     {iso: {iso, kind: 'sea'|'port'|'turn', port, assigns: [{id, crew, duty, ranges, lead, note}], dinner: {crewId: bool}, dinnerHours?: {crewId: [from, to]}, overrides: []}}
  *   skills   [{id, name, group}] the skills offered on the crew card; a person's are crew[id].skills: [skill id]
  *   stations [{id, label, tables, tint}] the MDR station chart as printed (ST # | tables | two names)
  *   day.stations {dutyId: {stationId: {closed, crew: [crewId|null, crewId|null]}}} for duties marked "stations"
@@ -174,6 +174,17 @@
     if (day.dinner && day.dinner[crewId] !== undefined) return !!day.dinner[crewId];
     return p.dinner !== false;
   }
+  /* the dinner hours of one person on one day: their own when moved on the board, else the usual ones */
+  function dinnerHours(S, crewId, iso) {
+    var day = S.days[iso], own = day && day.dinnerHours && day.dinnerHours[crewId];
+    return own ? own.slice() : [S.settings.dinner.from, S.settings.dinner.to];
+  }
+  function setDinnerHours(S, crewId, iso, h) {
+    var day = S.days[iso]; if (!day) return;
+    day.dinnerHours = day.dinnerHours || {};
+    if (!h || (h[0] === S.settings.dinner.from && h[1] === S.settings.dinner.to)) delete day.dinnerHours[crewId];
+    else day.dinnerHours[crewId] = [h[0], h[1]];
+  }
   function available(S, p, iso) {
     if (!p) return { ok: false, why: 'unknown' };
     if (p.active === false && p.fromList) return { ok: false, why: 'left' };
@@ -190,7 +201,7 @@
       var iso = T.isoOf(dn), day = S.days[iso];
       if (!day) continue;
       day.assigns.forEach(function (a) { if (a.crew === crewId) a.ranges.forEach(function (r) { out.push({ a: dn * 1440 + r[0], b: dn * 1440 + r[1], what: S.duties[a.duty] ? S.duties[a.duty].name : 'duty', assign: a.id, iso: iso }); }); });
-      if (worksDinner(S, crewId, iso)) out.push({ a: dn * 1440 + S.settings.dinner.from, b: dn * 1440 + S.settings.dinner.to, what: 'Dinner', dinner: true, iso: iso });
+      if (worksDinner(S, crewId, iso)) { var dh = dinnerHours(S, crewId, iso); out.push({ a: dn * 1440 + dh[0], b: dn * 1440 + dh[1], what: 'Dinner', dinner: true, iso: iso }); }
     }
     return out;
   }
@@ -355,7 +366,7 @@
   function clearDay(S, iso) {
     var day = S.days[iso]; if (!day) return 0;
     var n = day.assigns.length;
-    day.assigns = []; day.stations = {}; day.dinner = {};
+    day.assigns = []; day.stations = {}; day.dinner = {}; day.dinnerHours = {};
     return n;
   }
   /* several people onto one duty: who joined, and who not and why */
@@ -467,6 +478,7 @@
         n.lead = a.lead; n.note = a.note;
       });
       Object.keys(src.dinner || {}).forEach(function (k) { S.days[iso].dinner[k] = src.dinner[k]; });
+      if (src.dinnerHours) { S.days[iso].dinnerHours = {}; Object.keys(src.dinnerHours).forEach(function (k) { if (S.days[iso].assigns.some(function (a) { return a.crew === k; })) S.days[iso].dinnerHours[k] = src.dinnerHours[k].slice(); }); }
       if (src.stations) { S.days[iso].stations = JSON.parse(JSON.stringify(src.stations)); tidyStations(S, iso); }
     }
     return skipped;
@@ -638,7 +650,7 @@
     });
   }
 
-  var api = { KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };

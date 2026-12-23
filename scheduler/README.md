@@ -2,7 +2,7 @@
 
 ReCrew Scheduler builds the daily breakfast and lunch crew schedule: the main dining room (MDR) and the W.F.M / Horizon Court duties. It checks MLC rest rules on every change, prints a designed PDF for the notice board, and saves an Excel file that Crew Assigner reads as it is.
 
-Dinner is not planned here; it has its own schedule. Its fixed hours (16:40–23:00 by default) still count in the rest checks.
+Dinner is not planned here; it has its own schedule. Its hours (16:40–23:00 by default, and movable per person and day on the board) still count in the rest checks.
 
 It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge with no install and no internet. `dist/Open ReCrew Scheduler.bat` opens it in its own app window. Data is kept in **recrew_db**, a file next to the app (see below), and a copy in the browser (IndexedDB).
 
@@ -47,6 +47,8 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - click a bar for exact times, lead, note or a change of duty;
   - a headcount curve per duty, with its target line;
   - a new day starts empty, or from another day's team with the right sea/port times.
+- **Dinner on the timeline:** the dinner bar of each person moves and stretches like a duty: drag the middle to move it, an end to stretch it (in steps of the board's snap). A moved dinner has a dashed outline and counts for the rest checks and the two-places-at-once check with its new hours. Clicking it opens a small dialog: works dinner on that day or not, From / Until (digits only, 1700 is 17:00), and "Usual hours" to put it back. A day made from another day's team keeps moved dinners; Clear board forgets them. The usual hours stay in Rules.
+- **Panel sizes:** drag the divider between the crew list and the timeline, or between the timeline and the checks (a ↔ shows on hover), to make a panel wider or narrower. The widths are kept on this computer; double-click a divider for the usual width.
 - **Position filter** (under Find crew): shows one position only, e.g. Head Waiter, with how many people hold each. It works with the search and "Free today only", and is remembered. "No position" lists people without one.
 - **Pick several:** Ctrl+click names in the crew list (Shift+click for a run), or tick "Pick several" on a touch screen; Ctrl+click on timeline names picks people already on the day. Then tap a duty, drag them onto one, or use the bar under the list: "Add to a duty…", "Take off the day", Clear. On the station chart they fill the place tapped and the next free places. Esc clears the picks.
 - **Remove from the timeline:** each row on the timeline has a tick box, and each duty heading one that ticks its whole group (Shift+tick for a run, Ctrl+click on a name works too). With anyone ticked, the bar above the timeline shows "N selected · Remove selected · Clear selection"; the Delete key (or Backspace) does the same as Remove selected. The people are taken off the day, all their duties; Undo brings them back. One duty only: right-click its bar → Take off.
@@ -110,10 +112,11 @@ npm run test:scheduler        # rules engine, master list, model, Excel round tr
   - the PDF layout: everyone printed in full, nothing outside the page, one page per sheet, big letters on small days;
   - the crew card's record and hours, picking several, clearing the board, card edits kept by the master list import (`crewcard.test.js`);
   - lunch (`lunch.test.js`): copying breakfast stations to lunch, Switch team, both charts through Excel, Crew Assigner and the import, and the PDF page for lunch;
+  - dinner moved for one person and day (`dinner.test.js`): rest and clash checks, a new day, Clear board;
   - turnaround days and the Active ticks (`turnaround.test.js`): defaults, older data, new days, Excel and Crew Assigner's reading, old schedules;
   - old schedules (`legacy.test.js`): spellings, split duties, combined headings, the most common hours (update or keep), remembered choices, planned days; both real schedules when they are in `fixtures/real/`;
   - the station chart: placing, swapping, closing, carrying to a new day, the Excel layout, Crew Assigner's reading of it, and the import (a real schedule is tested too when one is in `fixtures/real/`).
-- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams, add a second duty from the right-click menu, pick several onto a duty, clear the board, the crew card, import old schedules (replace a planned day, leave a duty out), the position filter, Active ticks and a turnaround day, digits-only template hours.
+- **End to end** (`e2e.test.js`, Playwright with Chromium, on the built file): import the master list twice, import a schedule, break a rule by dragging and undo it, drop a name on a duty, export, print, place crew on stations (drag, tap, list) and close one, make a new day, reload, copy breakfast stations to lunch, switch two teams, add a second duty from the right-click menu, pick several onto a duty, clear the board, the crew card, import old schedules (replace a planned day, leave a duty out), the position filter, Active ticks and a turnaround day, digits-only template hours, moving and editing a dinner bar, resizing the panels.
 - **Test files:** `make-fixtures.js` writes made-up files in the shape of the real ones to `scheduler/test/fixtures/` (not in git). Real schedules contain names, so they stay out of the repository too. Put them in the same folder.
 
 ## Source

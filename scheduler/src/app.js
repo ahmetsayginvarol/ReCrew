@@ -489,9 +489,11 @@
             '<span class="h l"></span>' + esc(T.fmt(rg[0]) + '-' + T.fmt(rg[1]) + ' ' + (x ? x.name : '')) + '<span class="h r"></span></div>';
         });
       });
-      if (din.on && din.from < S.settings.view.to) {
-        var dOn = M.worksDinner(S, r.cid, ui.iso);
-        bars += '<div class="bar dinner' + (dOn ? '' : ' off') + '" data-dinner="' + r.cid + '" style="left:' + pct(din.from) + ';width:' + ((Math.min(din.to, S.settings.view.to) - din.from) / span() * 100) + '%" title="Dinner ' + T.fmt(din.from) + '-' + T.fmt(din.to) + ' (planned elsewhere; counts for rest). Click to switch for this day.">' + (dOn ? 'Dinner' : 'no dinner') + '</div>';
+      var dh = M.dinnerHours(S, r.cid, ui.iso);
+      if (din.on && dh[0] < S.settings.view.to) {
+        var dOn = M.worksDinner(S, r.cid, ui.iso), moved = dh[0] !== din.from || dh[1] !== din.to;
+        bars += '<div class="bar dinner' + (dOn ? '' : ' off') + (moved && dOn ? ' own' : '') + '" data-dinner="' + r.cid + '" style="left:' + pct(dh[0]) + ';width:' + ((Math.min(dh[1], S.settings.view.to) - dh[0]) / span() * 100) + '%" title="Dinner ' + T.fmt(dh[0]) + '-' + T.fmt(dh[1]) + (moved ? ' (moved; usually ' + T.fmt(din.from) + '-' + T.fmt(din.to) + ')' : '') + '. Counts for rest. Drag to move it, drag an end to stretch it, click for more.">' +
+          (dOn ? '<span class="h l"></span>' + esc(T.fmt(dh[0]) + '-' + T.fmt(dh[1]) + ' Dinner') + '<span class="h r"></span>' : 'no dinner') + '</div>';
       }
       html += '<div class="grow' + (ui.picks.indexOf(r.cid) >= 0 ? ' picked' : '') + '" data-row="' + r.cid + '"><div class="glabel" data-crewday="' + r.cid + '" title="Click: crew card · tick or Ctrl+click: select"><input type="checkbox" class="rowpick" data-rowpick="' + r.cid + '"' + (ui.picks.indexOf(r.cid) >= 0 ? ' checked' : '') + ' aria-label="Select ' + esc(name(r.cid)) + '"><span class="nm">' + esc(name(r.cid)) + '</span>' + (bad[r.cid] ? '<span class="bad" title="Rule problems">' + bad[r.cid] + '</span>' : '') + '</div><div class="track">' + bars + '</div></div>';
     });
@@ -544,16 +546,22 @@
   /* dragging a bar: the middle moves it, the ends stretch it; snapped to the board's step */
   var drag = null;
   function onBarDown(e) {
-    var bar = e.target.closest('.bar'); if (!bar || bar.classList.contains('dinner') || e.button > 0) return;
-    var a = findAssign(bar.getAttribute('data-a')), i = +bar.getAttribute('data-i');
-    var tr = bar.parentNode.getBoundingClientRect();
-    drag = { bar: bar, a: a, i: i, x: e.clientX, mpp: span() / tr.width, mode: e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'm', orig: a.ranges[i].slice(), cur: a.ranges[i].slice(), moved: false };
+    var bar = e.target.closest('.bar'); if (!bar || e.button > 0) return;
+    var tr = bar.parentNode.getBoundingClientRect(), mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'm';
+    if (bar.classList.contains('dinner')) {
+      /* dinner moves and stretches like a duty; a click opens its own small dialog */
+      var cid = bar.getAttribute('data-dinner'), dh = M.dinnerHours(S, cid, ui.iso), off = bar.classList.contains('off');
+      drag = { bar: bar, dinner: cid, fixed: off, x: e.clientX, mpp: span() / tr.width, mode: mode, orig: dh, cur: dh.slice(), moved: false };
+    } else {
+      var a = findAssign(bar.getAttribute('data-a')), i = +bar.getAttribute('data-i');
+      drag = { bar: bar, a: a, i: i, x: e.clientX, mpp: span() / tr.width, mode: mode, orig: a.ranges[i].slice(), cur: a.ranges[i].slice(), moved: false };
+    }
     bar.setPointerCapture(e.pointerId);
     e.preventDefault();
   }
   function onBarMove(e) {
     if (!drag) return;
-    var dx = e.clientX - drag.x; if (!drag.moved && Math.abs(dx) < 4) return;
+    var dx = e.clientX - drag.x; if (drag.fixed || (!drag.moved && Math.abs(dx) < 4)) return;
     drag.moved = true;
     var snap = S.settings.snap, dm = Math.round(dx * drag.mpp / snap) * snap, o = drag.orig, v = S.settings.view, r;
     if (drag.mode === 'm') { var len = o[1] - o[0], s0 = Math.max(v.from, Math.min(v.to - len, o[0] + dm)); r = [s0, s0 + len]; }
@@ -561,11 +569,17 @@
     else r = [o[0], Math.min(v.to, Math.max(o[0] + snap, o[1] + dm))];
     drag.cur = r;
     drag.bar.style.left = pct(r[0]); drag.bar.style.width = ((r[1] - r[0]) / span() * 100) + '%';
-    drag.bar.childNodes[1].nodeValue = T.fmt(r[0]) + '-' + T.fmt(r[1]);
+    drag.bar.childNodes[1].nodeValue = T.fmt(r[0]) + '-' + T.fmt(r[1]) + (drag.dinner ? ' Dinner' : '');
   }
   function onBarUp() {
     if (!drag) return;
     var dg = drag; drag = null;
+    if (dg.dinner) {
+      if (!dg.moved) { openDinner(dg.dinner); return; }
+      if (M.sameRanges([dg.cur], [dg.orig])) return;
+      change(function () { M.setDinnerHours(S, dg.dinner, ui.iso, dg.cur); });
+      return;
+    }
     if (!dg.moved) { openAssign(dg.a.id); return; }
     if (M.sameRanges([dg.cur], [dg.orig])) return;
     change(function () { var a = findAssign(dg.a.id); a.ranges[dg.i] = dg.cur; a.ranges = mergeRanges(a.ranges); });
@@ -671,6 +685,30 @@
       });
   }
 
+  /* ---- one person's dinner on the day: works it or not, and its hours ---- */
+  function openDinner(cid) {
+    var d = day(); if (!d || !S.crew[cid]) return;
+    var din = S.settings.dinner, h = M.dinnerHours(S, cid, ui.iso), on = M.worksDinner(S, cid, ui.iso), p = S.crew[cid];
+    dialog('Dinner · ' + name(cid), '<label class="f"><input type="checkbox" id="dnOn"' + (on ? ' checked' : '') + '> Works dinner on ' + esc(T.dateText(ui.iso, true)) + '</label>' +
+      '<div class="two"><div><label class="f">From</label><input type="text" class="tm tmd" id="dnFrom" inputmode="numeric" maxlength="5" autocomplete="off" value="' + T.fmt(h[0]) + '"></div>' +
+      '<div><label class="f">Until</label><input type="text" class="tm tmd" id="dnTo" inputmode="numeric" maxlength="5" autocomplete="off" value="' + T.fmt(h[1]) + '"></div></div>' +
+      '<p class="muted" style="font-size:12.5px">Digits only: 1700 is 17:00. Usual dinner: ' + T.fmt(din.from) + '-' + T.fmt(din.to) + ' (Rules)' + (p.dinner === false ? '; ' + esc(p.name) + ' does not usually work dinner (Roster)' : '') + '. It counts for the rest checks. On the timeline you can also drag the bar, or drag its ends.</p>',
+      [{ id: 'usual', label: 'Usual hours' }, { id: 'cancel', label: 'Cancel' }, { id: 'ok', label: 'Save', cls: 'primary' }],
+      function (act) {
+        if (act === 'cancel') return closeDlg();
+        if (act === 'usual') { $('#dnFrom').value = T.fmt(din.from); $('#dnTo').value = T.fmt(din.to); $('#dnOn').checked = p.dinner !== false; return; }
+        var a = T.fromDigits($('#dnFrom').value), b = T.fromDigits($('#dnTo').value), want = $('#dnOn').checked;
+        if (a === null || b === null) { ($('#dnFrom').classList.toggle('bad', a === null), $('#dnTo').classList.toggle('bad', b === null)); toast('No such time. Type it in digits, e.g. 1640 or 2300.'); return; }
+        if (b <= a) { $('#dnTo').classList.add('bad'); toast('Dinner ends before it starts.'); return; }
+        closeDlg();
+        change(function () {
+          var dd = day(); dd.dinner = dd.dinner || {};
+          if (want === (p.dinner !== false)) delete dd.dinner[cid]; else dd.dinner[cid] = want;
+          M.setDinnerHours(S, cid, ui.iso, [a, b]);
+        });
+      });
+  }
+
   /* ---- Clear board: everyone off the day; the day (sea or port, port name) stays ---- */
   function clearBoard() {
     var d = day(); if (!d) return;
@@ -719,7 +757,7 @@
       dayHtml = '<h3 class="ch">' + esc(T.dateText(ui.iso, true)) + ' · ' + M.KIND_NAME[d.kind].toLowerCase() + '</h3>' +
         (mine.length ? '<div class="list">' + mine.map(function (a) { return '<div><span class="sw" style="background:' + color(a.duty) + ';display:inline-block;margin-right:6px"></span><b>' + esc(S.duties[a.duty] ? S.duties[a.duty].name : '') + '</b> ' + esc(T.rangesText(a.ranges)) + (a.lead ? ' <span class="tag">lead</span>' : '') + (a.note ? ' <span class="muted">' + esc(a.note) + '</span>' : '') + ' <button type="button" class="link" data-dlg="edit:' + a.id + '">edit</button></div>'; }).join('') + '</div>' : '<p class="muted">No duty on this day.</p>') +
         '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return M.hours(x, d.kind).length && !mine.some(function (a) { return a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '</option>'; }).join('') + '</select>' +
-        '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
+        '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(M.dinnerHours(S, cid, ui.iso)[0]) + '-' + T.fmt(M.dinnerHours(S, cid, ui.iso)[1]) + ', counts for rest; drag the bar on the timeline to change it)</label>' +
         '<select id="cdDin"><option value="default"' + (dn === 'default' ? ' selected' : '') + '>As usual for this person (' + (p.dinner === false ? 'no dinner' : 'works dinner') + ')</option><option value="yes"' + (dn === 'yes' ? ' selected' : '') + '>Works dinner</option><option value="no"' + (dn === 'no' ? ' selected' : '') + '>No dinner</option></select>' +
         '<label class="f"><input type="checkbox" id="cdOff"' + (off ? ' checked' : '') + '> Day off on ' + esc(T.dateText(ui.iso)) + '</label>';
     }
@@ -1181,6 +1219,41 @@
       '<div class="card" style="margin-top:16px"><h2>Sheet titles</h2><div class="form">' + Object.keys(S.settings.sheets).map(function (k) { return '<label>' + k + ' sheet title</label><input type="text" data-sheet="' + k + '" value="' + esc(S.settings.sheets[k]) + '">'; }).join('') + '</div></div>';
   }
 
+  /* ---- the board's panels: drag the dividers to make the crew list and the checks wider; kept on this computer ---- */
+  var PANELS = { side: { v: '--sidew', min: 170, max: 520, def: 230 }, issues: { v: '--issw', min: 220, max: 560, def: 290 } }, PKEY = 'recrew.panels';
+  function panelWidths() { try { return JSON.parse(localStorage.getItem(PKEY) || '{}') || {}; } catch (e) { return {}; } }
+  function applyPanels() {
+    var w = panelWidths(), b = $('#tab-board'); if (!b) return;
+    Object.keys(PANELS).forEach(function (k) { if (w[k]) b.style.setProperty(PANELS[k].v, w[k] + 'px'); else b.style.removeProperty(PANELS[k].v); });
+  }
+  function savePanel(k, px) {
+    var w = panelWidths();
+    if (px == null) delete w[k]; else w[k] = px;
+    try { localStorage.setItem(PKEY, JSON.stringify(w)); } catch (e) { /* private window: the width holds until the page is closed */ }
+  }
+  var splitDrag = null;
+  function onSplitDown(e) {
+    var el = e.target.closest('.split'); if (!el || e.button > 0) return;
+    var k = el.getAttribute('data-split'), r = $('#tab-board').getBoundingClientRect();
+    /* the centre keeps at least 360px */
+    var other = k === 'side' ? $('#issues').getBoundingClientRect().width : $('#side').getBoundingClientRect().width;
+    splitDrag = { el: el, k: k, r: r, room: Math.max(PANELS[k].min, r.width - other - 360) };
+    el.classList.add('on'); document.body.classList.add('splitting');
+    el.setPointerCapture(e.pointerId); e.preventDefault();
+  }
+  function onSplitMove(e) {
+    if (!splitDrag) return;
+    var g = splitDrag, P = PANELS[g.k], px = g.k === 'side' ? e.clientX - g.r.left : g.r.right - e.clientX;
+    px = Math.round(Math.max(P.min, Math.min(P.max, g.room, px)));
+    g.px = px; $('#tab-board').style.setProperty(P.v, px + 'px');
+  }
+  function onSplitUp() {
+    if (!splitDrag) return;
+    var g = splitDrag; splitDrag = null;
+    g.el.classList.remove('on'); document.body.classList.remove('splitting');
+    if (g.px) savePanel(g.k, g.px);
+  }
+
   /* ---- template hours: time fields that take digits only ("1100" -> 11:00) and refuse what can't be ---- */
   var tmDraft = {};   /* parts being typed, not complete yet: {dutyId|kind: [[start|null, end|null], ..]} */
   function tmParts(d, kind) {
@@ -1236,7 +1309,16 @@
   function tmInput(el) {
     var dg = el.value.replace(/\D/g, '').slice(0, 4);
     if (el.value !== dg) el.value = dg;
-    if (dg.length === 4) tmNext(el, false);
+    el.classList.remove('bad');
+    if (dg.length < 4) return;
+    if (el.classList.contains('tmd')) {
+      /* a dialog's time field: shown as a time, then on to the next one */
+      var v = T.fromDigits(dg); if (v === null) { el.classList.add('bad'); return; }
+      el.value = T.fmt(v);
+      var all = $$('#dlg input.tmd'), nx = all[all.indexOf(el) + 1]; if (nx) nx.focus();
+      return;
+    }
+    tmNext(el, false);
   }
   /* to the next field (or back), saving the cell when the cursor leaves it, then finding the field again after redrawing */
   function tmNext(el, back) {
@@ -1292,7 +1374,7 @@
       '<div class="card"><h2>Dinner (planned on its own schedule)</h2><div class="form">' +
       '<label>Count dinner for rest</label><select id="dOn"><option value="1"' + (din.on ? ' selected' : '') + '>Yes</option><option value="0"' + (din.on ? '' : ' selected') + '>No</option></select>' +
       '<label>Dinner from</label><input type="text" id="dFrom" value="' + T.fmt(din.from) + '"><label>Dinner until</label><input type="text" id="dTo" value="' + T.fmt(din.to) + '">' +
-      '<p class="help">Everyone works dinner unless their Roster box is unticked, or it is switched off for a day on the board (click the dinner bar).</p></div></div>' +
+      '<p class="help">Everyone works dinner unless their Roster box is unticked, or it is switched off for a day on the board (click the dinner bar). On the board, a dinner bar can be dragged or stretched for one person on one day.</p></div></div>' +
       '<div class="card"><h2>Board</h2><div class="form"><label>Drag step (minutes)</label><select id="bSnap">' + [5, 10, 15, 30].map(function (s) { return '<option' + (S.settings.snap === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
       '<label>Board starts at</label><input type="text" id="bFrom" value="' + T.fmt(v.from) + '"><label>Board ends at</label><input type="text" id="bTo" value="' + T.fmt(v.to) + '"></div></div>' +
       '<div class="card"><h2>Go-aheads with rule problems</h2>' + (log.length ? '<table class="grid"><thead><tr><th>When</th><th>Day</th><th>For</th><th>Reason</th><th>Problems</th></tr></thead><tbody>' + log.map(function (x) { return '<tr><td>' + esc(new Date(x.at).toLocaleString()) + '</td><td>' + esc(T.dateText(x.iso, true)) + '</td><td>' + esc(x.what) + '</td><td>' + esc(x.reason) + '</td><td>' + x.problems.map(esc).join('<br>') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">None.</p>') + '</div>';
@@ -1365,7 +1447,7 @@
     }
     if (t.hasAttribute('data-dinner')) {
       var cid = t.getAttribute('data-dinner');
-      change(function () { var d = day(); d.dinner = d.dinner || {}; d.dinner[cid] = !M.worksDinner(S, cid, ui.iso); }); return;
+      return;   /* handled on pointer up: drag, or the dinner dialog */
     }
     if (t.hasAttribute('data-rowpick')) { togglePick(t.getAttribute('data-rowpick'), e.shiftKey, $$('#gantt .grow[data-row]').map(function (r) { return r.getAttribute('data-row'); })); renderBoard(); return; }
     if (t.hasAttribute('data-secpick')) {
@@ -1565,6 +1647,14 @@
       document.addEventListener('drop', onDrop);
       var g = $('#gantt');
       g.addEventListener('pointerdown', onBarDown);
+      $$('.split').forEach(function (el) {
+        el.addEventListener('pointerdown', onSplitDown);
+        el.addEventListener('pointermove', onSplitMove);
+        el.addEventListener('pointerup', onSplitUp);
+        el.addEventListener('pointercancel', onSplitUp);
+        el.addEventListener('dblclick', function () { var k = el.getAttribute('data-split'); savePanel(k, null); applyPanels(); });
+      });
+      applyPanels();
       g.addEventListener('pointermove', onBarMove);
       g.addEventListener('pointerup', onBarUp);
       g.addEventListener('pointercancel', function () { drag = null; render(); });
@@ -1573,7 +1663,7 @@
       document.addEventListener('keydown', function (e) {
         var tk = e.target && e.target.classList && e.target.classList.contains('tm');
         if (tk) {
-          if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); tmNext(e.target, e.shiftKey); return; }
+          if ((e.key === 'Tab' || e.key === 'Enter') && !e.target.classList.contains('tmd')) { e.preventDefault(); tmNext(e.target, e.shiftKey); return; }
           /* nothing but digits and moving about */
           if (e.key.length === 1 && !/\d/.test(e.key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return; }
           /* a digit typed into a finished time ("11:30") starts it again */

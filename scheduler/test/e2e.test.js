@@ -631,4 +631,91 @@ test('template hours: digits only, corrected as typed, nothing wrong is saved', 
   assert.deepStrictEqual(S.duties[lunch.id].ranges.sea, [[690, 870]]);
 });
 
+test('dinner on the timeline: drag to move, an end to stretch, click to edit', async () => {
+  await page.click('[data-tab="board"]');
+  await page.fill('#dayPick', '2026-12-06'); await page.dispatchEvent('#dayPick', 'change');
+  await page.waitForSelector('#gantt .bar.dinner:not(.off)');
+  const bar = page.locator('#gantt .bar.dinner:not(.off)').first();
+  const cid = await bar.getAttribute('data-dinner');
+  const track = await bar.evaluate(el => el.parentNode.getBoundingClientRect().width);
+  let S = await state();
+  const mpp = (S.settings.view.to - S.settings.view.from) / track;
+  /* move: +60 minutes */
+  let bb = await bar.boundingBox();
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await page.mouse.down();
+  await page.mouse.move(bb.x + bb.width / 2 + 60 / mpp / 2, bb.y + bb.height / 2, { steps: 4 });
+  await page.mouse.move(bb.x + bb.width / 2 + 60 / mpp, bb.y + bb.height / 2, { steps: 4 }); await page.mouse.up();
+  S = await state();
+  const moved = S.days['2026-12-06'].dinnerHours[cid];
+  assert.ok(moved && moved[0] > S.settings.dinner.from, JSON.stringify(moved));
+  assert.strictEqual(moved[1] - moved[0], S.settings.dinner.to - S.settings.dinner.from, 'moved, same length');
+  assert.ok(!(await page.locator('#dlg').evaluate(d => d.open)), 'a drag opens no dialog');
+  const b2 = page.locator('#gantt .bar.dinner[data-dinner="' + cid + '"]');
+  assert.ok(await b2.evaluate(el => el.classList.contains('own')));
+  /* stretch the left end back to 16:00 */
+  bb = await b2.boundingBox();
+  const want = 16 * 60, dx = (want - moved[0]) / mpp;
+  await page.mouse.move(bb.x + 3, bb.y + bb.height / 2); await page.mouse.down();
+  await page.mouse.move(bb.x + 3 + dx / 2, bb.y + bb.height / 2, { steps: 4 }); await page.mouse.move(bb.x + 3 + dx, bb.y + bb.height / 2, { steps: 4 }); await page.mouse.up();
+  S = await state();
+  assert.ok(Math.abs(S.days['2026-12-06'].dinnerHours[cid][0] - want) <= S.settings.snap, 'stretched to about 16:00');
+  assert.strictEqual(S.days['2026-12-06'].dinnerHours[cid][1], moved[1]);
+  /* click: the dinner dialog, digits only */
+  await b2.click();
+  await page.waitForSelector('#dlg[open] >> text=Dinner ·');
+  await page.click('#dnFrom'); await page.keyboard.type('1700');
+  assert.strictEqual(await page.inputValue('#dnFrom'), '17:00');
+  await page.keyboard.type('2230');
+  assert.strictEqual(await page.inputValue('#dnTo'), '22:30');
+  await dlgButton('Save');
+  S = await state();
+  assert.deepStrictEqual(S.days['2026-12-06'].dinnerHours[cid], [1020, 1350]);
+  /* "Usual hours" puts it back; then no dinner today */
+  await b2.click(); await page.waitForSelector('#dlg[open] >> text=Dinner ·');
+  await dlgButton('Usual hours');
+  await page.uncheck('#dnOn');
+  await dlgButton('Save');
+  S = await state();
+  assert.ok(!S.days['2026-12-06'].dinnerHours[cid], 'usual hours again');
+  assert.strictEqual(S.days['2026-12-06'].dinner[cid], false);
+  assert.ok(await page.locator('#gantt .bar.dinner.off[data-dinner="' + cid + '"]').count());
+  /* and on again from the dialog */
+  await page.locator('#gantt .bar.dinner.off[data-dinner="' + cid + '"]').click();
+  await page.check('#dnOn'); await dlgButton('Save');
+  S = await state();
+  assert.ok(!(cid in S.days['2026-12-06'].dinner), 'back to the person\'s usual');
+  await page.screenshot({ path: path.join(SHOTS, 'dinner.png') });
+});
+
+test('panels: drag the dividers to resize the crew list and the checks; kept after a reload; double-click resets', async () => {
+  const w = sel => page.locator(sel).evaluate(el => Math.round(el.getBoundingClientRect().width));
+  const side0 = await w('#side'), iss0 = await w('#issues');
+  const sp = page.locator('.split[data-split="side"]'), ip = page.locator('.split[data-split="issues"]');
+  let bb = await sp.boundingBox();
+  await page.mouse.move(bb.x + 4, bb.y + 200); await page.mouse.down();
+  await page.mouse.move(bb.x + 64, bb.y + 200, { steps: 5 }); await page.mouse.up();
+  assert.ok(Math.abs(await w('#side') - (side0 + 60)) <= 2, 'side ' + await w('#side'));
+  bb = await ip.boundingBox();
+  await page.mouse.move(bb.x + 4, bb.y + 200); await page.mouse.down();
+  await page.mouse.move(bb.x - 46, bb.y + 200, { steps: 5 }); await page.mouse.up();
+  assert.ok(Math.abs(await w('#issues') - (iss0 + 50)) <= 2, 'issues ' + await w('#issues'));
+  /* far too narrow is held at the smallest width */
+  bb = await sp.boundingBox();
+  await page.mouse.move(bb.x + 4, bb.y + 200); await page.mouse.down();
+  await page.mouse.move(bb.x - 400, bb.y + 200, { steps: 5 }); await page.mouse.up();
+  assert.strictEqual(await w('#side'), 170);
+  await page.mouse.move(bb.x - 400 + 4, bb.y + 200);
+  bb = await sp.boundingBox();
+  await page.mouse.move(bb.x + 4, bb.y + 200); await page.mouse.down();
+  await page.mouse.move(bb.x + 134, bb.y + 200, { steps: 5 }); await page.mouse.up();
+  const side1 = await w('#side');
+  await page.reload(); await page.waitForFunction(() => window.__rs && window.__rs()); await notNow();
+  assert.strictEqual(await w('#side'), side1);
+  assert.ok(Math.abs(await w('#issues') - (iss0 + 50)) <= 2);
+  await page.screenshot({ path: path.join(SHOTS, 'panels.png') });
+  await page.locator('.split[data-split="side"]').dblclick();
+  await page.locator('.split[data-split="issues"]').dblclick();
+  assert.strictEqual(await w('#side'), side0); assert.strictEqual(await w('#issues'), iss0);
+});
+
 test('no script errors', () => { assert.deepStrictEqual(errors, []); });
