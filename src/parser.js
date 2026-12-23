@@ -55,8 +55,12 @@
   /* a header typed entirely in brackets, e.g. "(BREAKFAST HC ON DUTY @ 5:30 TILL 11:30) & (BBX Pantry …)" */
   function wrappedHeader(s) { return /^\s*\(/.test(s) && TIME_RE.test(s) && !/[A-Za-z]{2}/.test(stripParens(s).replace(/\b(and|&)\b/gi, '')); }
 
-  /* "Tayer, Salvador Jr. De Belen (RC)" -> {base, tags:['RC']}; returns null when text is not name-shaped */
+  /* "Doe, John Jr. De Leon (RC)" -> {base, tags:['RC']}; returns null when text is not name-shaped */
   function splitName(raw) {
+    /* a bracket typed on one side only: "Doe John Paul HC)" or cut short "Roe, Jane (D-LINEN-3" */
+    var op = (raw.match(/\(/g) || []).length, cp = (raw.match(/\)/g) || []).length;
+    if (cp > op) raw = raw.replace(/\s([A-Za-z][^()\s]{0,14})\)\s*$/, ' ($1)');
+    else if (op > cp) raw = raw.replace(/\(([^()]*)$/, '($1)');
     var s = ' ' + raw + ' ', tags = [], hours = '', notes = [];
     s = s.replace(/\(([^)]*)\)/g, function (m, inner) {
       var t = inner.trim();
@@ -283,7 +287,7 @@
           else if (one && (rowIdx || rowLabel[r]) && nameCols.indexOf(c) >= 0 && !ROLE_WORD.test(text) && !HEADER_KW.test(text)) { it.type = 'name'; it.nm = { base: text, tags: [], hours: '', note: '', caps: false }; it.review = 'single word'; }
           /* anything else typed on a numbered crew row, in a name column, is a person (a header never sits on a numbered row) */
           else if ((rowIdx || rowLabel[r]) && nameCols.indexOf(c) >= 0 && e.c1 === e.c0 && /[A-Za-zÀ-ÿ]{2}/.test(stripParens(text)) && text.length <= 80 && !timeOutside(text) && !HEADER_KW.test(stripParens(text)) && !ROLE_WORD.test(text)) {
-            /* a name typed in small letters ("brozoto king nathaniel (wine team)") is still a person: shown with capitals */
+            /* a name typed in small letters ("roe jane marie (wine team)") is still a person: shown with capitals */
             var lc = splitName(text.replace(/(^|[\s,(])([a-zà-ÿ])/g, function (z, p, ch) { return p + ch.toUpperCase(); }));
             it.type = 'name'; it.nm = lc && text === text.toLowerCase() ? lc : { base: clean(text.replace(/\([^)]*\)/g, ' ')), tags: [], hours: '', note: '', caps: false }; it.review = 'unusual name';
           }
@@ -310,14 +314,14 @@
         var timeHdr = row.some(function (o) { return o.type === 'header' && !o.capsHdr; });
         var side = row.some(function (o) { return o.type === 'name' || o.capsHdr; });
         var above = at[(it.r0 - 1) * cols + it.c0];
-        var leftLabel = row.some(function (o) { return o.type === 'header' && !o.capsHdr && o.c1 === it.c0 - 1 && o.r0 === o.r1 && timeOutside(o.text); });   /* "Buffet WFM @ 05:30 | DE GUZMAN MARRY" */
+        var leftLabel = row.some(function (o) { return o.type === 'header' && !o.capsHdr && o.c1 === it.c0 - 1 && o.r0 === o.r1 && timeOutside(o.text); });   /* "Buffet WFM @ 05:30 | DOE JANE" */
         if ((side && !timeHdr) || leftLabel || (above && above.type === 'name')) {
           it.type = 'name';
           for (var hr1 = it.r0; hr1 <= it.r1; hr1++) for (var hc1 = it.c0; hc1 <= it.c1; hc1++) if (hdrAt[hr1 * cols + hc1] === it) delete hdrAt[hr1 * cols + hc1];
         }
       });
       /* with no fill colours to go by, a name written across two columns right under a list of names
-         ("Ner Magnolia Zarah Abalos (W/Inc)" merged over E:F) continues that list */
+         ("Roe Jane Ann Smith (W/Inc)" merged over E:F) continues that list */
       items.forEach(function (it) {
         if (!it.weakHdr || it.type !== 'header') return;
         var above = at[(it.r0 - 1) * cols + it.c0] || at[(it.r0 - 1) * cols + it.c1];
@@ -413,7 +417,7 @@
             var gapFree = next && next.type === 'name' && next.r0 === it2.r0 && next.c0 > it2.c1 && (function () {
               for (var gc = it2.c1 + 1; gc < next.c0; gc++) if (cell[it2.r0][gc]) return false; return true; })();
             if (!isSub && it2.r0 === it2.r1 && gapFree && (strong || HEADER_KW.test(text2) || it2.c0 === it2.c1)) {
-              /* shift label on the left of the name, e.g. "Buffet WFM @ 05:30 TILL 11:30 | De Guzman Marry Anne (HC)".
+              /* shift label on the left of the name, e.g. "Buffet WFM @ 05:30 TILL 11:30 | Doe Jane Ann (HC)".
                  Names on the rows right below with no label of their own belong to the same shift. */
               var pb = getBlock(sheetIdx + '|' + bandIdx + '|' + it2.r0 + '|' + it2.c0, clean(text2), it2.r0);
               hdrBlock.set(it2, pb.key);
@@ -689,16 +693,64 @@
         stationed[b.key] = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; }).length;
       });
     }
+    /* a sheet whose main service is run in the other dining room is that room's schedule from top to bottom:
+       the duties on its other half ("FRESCOBALDI SALES OFF ONLY.", "HC Service from 11:30 …", "BellBox Support …")
+       are that room's crew too. Only when another sheet holds the rest of the schedule. */
+    var tableSheets = {};
+    Object.keys(stationed).forEach(function (k) {
+      var b = out.blocks.find(function (z) { return z.key === k; });
+      var es = out.entries.filter(function (e) { return e.blockKey === k && !e.lead; });
+      if (es.some(function (e) { return /^ST\b/.test(e.paper); })) tableSheets[b.sheet] = (b.title.match(roomRe || /$^/) || [''])[0] || 'other dining room';
+    });
+    var sheetSkip = {};
+    Object.keys(tableSheets).forEach(function (sh) {
+      var elsewhere = out.entries.some(function (e) { return !e.lead && e.sheet !== sh && !stationed[e.blockKey] && !tableSheets[e.sheet]; });
+      if (!elsewhere) return;
+      out.blocks.forEach(function (b) {
+        if (b.sheet !== sh || stationed[b.key]) return;
+        var n = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; }).length;
+        stationed[b.key] = n; sheetSkip[b.key] = sh;
+      });
+    });
     /* the manager can choose to read the other dining room as well */
     if (opts.allRooms && Object.keys(stationed).length) { out.otherRoomsRead = Object.keys(stationed).length; stationed = {}; }
-    var skippedKeys = Object.keys(stationed);
+    var skippedKeys = Object.keys(stationed).filter(function (k) { return stationed[k] || sheetSkip[k]; });
     if (skippedKeys.length) {
       out.skippedServices = skippedKeys.map(function (k) { var b = out.blocks.find(function (z) { return z.key === k; }); var own = out.entries.some(function (e) { return e.blockKey === k && /^ST\b/.test(e.paper); }); var rm = (b.title.match(roomRe || /$^/) || [''])[0]; return { title: b.title, sheet: b.sheet, crew: stationed[k], stations: own, room: rm }; });
-      out.entries = out.entries.filter(function (e) { return !stationed[e.blockKey]; });
-      out.blocks = out.blocks.filter(function (b) { return !stationed[b.key]; });
+      out.entries = out.entries.filter(function (e) { return !(e.blockKey in stationed); });
+      out.blocks = out.blocks.filter(function (b) { return !(b.key in stationed); });
       out.warnings = out.warnings.filter(function (w) { return !out.skippedServices.some(function (x) { return w.indexOf('under "' + x.title + '"') >= 0; }); });
+      var bySheet = {};
+      out.skippedServices = out.skippedServices.filter(function (x, i) {
+        var k = skippedKeys[i]; if (!sheetSkip[k]) return true;
+        var g = bySheet[sheetSkip[k]] = bySheet[sheetSkip[k]] || { groups: 0, crew: 0 }; g.groups++; g.crew += x.crew; return false;
+      });
+      Object.keys(bySheet).forEach(function (sh) { out.warnings.push('Not read: the rest of sheet "' + sh + '" (' + bySheet[sh].groups + ' more groups, ' + bySheet[sh].crew + ' crew): it is the ' + tableSheets[sh] + ' schedule.'); });
       out.skippedServices.forEach(function (x) { out.warnings.push('Not read: "' + x.title + '" (' + x.sheet + ', ' + x.crew + ' crew) ' + (x.stations ? 'already has stations assigned on the schedule, so it belongs to another dining room.' : 'names the other dining room (' + x.room + ').')); });
     }
+    /* the same crew listed a second time under a duty with no hours of its own ("BBX Pantry Cleaning 1/2 hour
+       Check off with BBOX manager" under the breakfast crew) is a side duty, not another shift: they stay in
+       their own group, and that group is told about the duty */
+    (function () {
+      function nk(n) { return String(n).toLowerCase().replace(/[^a-zà-ÿ ]+/g, ' ').split(' ').filter(Boolean).sort().join(' '); }
+      out.blocks.slice().forEach(function (b) {
+        if (TIME_RE.test(stripParens(b.title)) || TIME_RE.test(b.title)) return;
+        var es = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; });
+        if (es.length < 4) return;
+        var other = {}, owners = {};
+        out.entries.forEach(function (e) { if (e.lead || e.blockKey === b.key || e.sheet !== b.sheet) return; var k = nk(e.name); other[k] = 1; (owners[k] = owners[k] || {})[e.blockKey] = 1; });
+        var dup = es.filter(function (e) { return other[nk(e.name)]; });
+        if (dup.length < 0.8 * es.length) return;
+        var title = clean(stripParens(b.title)) || clean(b.title), told = {};
+        dup.forEach(function (e) { Object.keys(owners[nk(e.name)]).forEach(function (bk) { told[bk] = 1; }); });
+        Object.keys(told).forEach(function (bk) { var ob = out.blocks.find(function (z) { return z.key === bk; }); if (ob && ob.subs.indexOf('Also: ' + title) < 0 && ob.title.toLowerCase().indexOf(title.toLowerCase().slice(0, 18)) < 0) ob.subs.push('Also: ' + title); });
+        var drop = {}; dup.forEach(function (e) { drop[e.id] = 1; });
+        out.entries = out.entries.filter(function (e) { return !drop[e.id]; });
+        var left = out.entries.some(function (e) { return e.blockKey === b.key && !e.lead; });
+        if (!left) { out.entries = out.entries.filter(function (e) { return e.blockKey !== b.key; }); out.blocks = out.blocks.filter(function (z) { return z.key !== b.key; }); }
+        out.warnings.push('"' + title + '" (' + b.sheet + ') lists ' + dup.length + ' crew who already have a shift: read as their side duty' + (left ? '' : '') + '.');
+      });
+    })();
     /* sea day or port day: picks the right hours from "(SEA DAY 09:00-15:00) (PORT DAY 06:00-12:00)" */
     var dayWord = (out.meta.sea || '') + ' ' + (out.meta.port || '');
     out.meta.dayKind = /\b(at sea|sea ?days?|cruising)\b/i.test(dayWord) ? 'sea' : /[A-Za-z]{3}/.test(dayWord) ? 'port' : '';

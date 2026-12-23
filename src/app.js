@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.6.1';
+  var KEY = 'crewAssigner.v1', VERSION = '3.7';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -411,6 +411,8 @@
   function groupName(b) {
     if (/\|ungrouped$/.test(b.key)) return 'Other crew';
     var t = String(b.title || '');
+    /* a title typed all in brackets: "(BREAKFAST HC ON DUTY @ 5:30 TILL 11:30) & (BBX Pantry …)" -> the first one */
+    if (!/[A-Za-z]{3}/.test(t.replace(/\([^)]*\)/g, ' ').replace(/\b(and)\b/gi, ''))) { var m0 = /\(([^)]*)\)/.exec(t); if (m0) t = m0[1]; }
     t = t.replace(/\([^)]*\)/g, ' ').replace(TR_G, ' ').replace(/\b\d{1,2}\s*[:.]\s*\d{2}\s*(am|pm)?\b/ig, ' ')
       .replace(/\b(on\s+duty|duty|schedule)\b/ig, ' ').replace(/\b(till|to|until)\s+end\b/ig, ' ').replace(/[@&|:]+/g, ' ')
       .replace(/\s*\/\s*/g, ' / ').replace(/\s+[-–]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
