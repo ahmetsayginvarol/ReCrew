@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const path = require('path'), fs = require('fs');
 const { chromium } = require('playwright');
 const XLSX = require('xlsx');
+const M = require('../src/model.js');
 const P = require('../../src/parser.js');
 
 const FILE = 'file://' + path.join(__dirname, '../../dist/ReCrewScheduler.html');
@@ -172,7 +173,7 @@ test('print: a designed PDF, one page per sheet, opened for printing; Save as PD
   await page.waitForFunction(() => window.__opened);
   const pdf = await page.evaluate(async () => { const r = await fetch(window.__opened); const t = await (await r.blob()).text(); return { head: t.slice(0, 5), pages: (t.match(/\/Type \/Page\b/g) || []).length }; });
   assert.strictEqual(pdf.head, '%PDF-');
-  assert.strictEqual(pdf.pages, 2);
+  assert.strictEqual(pdf.pages, 3);   /* MDR, W.F.M, Others */
   await page.click('[data-act="menu"]');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="pdf"]').then(() => page.fill('#ovReason', 'Demo')).then(() => dlgButton('Go ahead'))]);
   assert.match(dl.suggestedFilename(), /^Crew schedule 2026-12-06\.pdf$/);
@@ -204,10 +205,48 @@ test('stations: drop a name on a place, tap a name then a place, move by the lis
   await page.check('#stations input[data-closed="' + st[0].id + '"]');
   S = await state();
   assert.strictEqual(S.days['2026-12-06'].stations[bd][st[0].id].closed, true);
-  assert.strictEqual(await page.locator('#stations tr.closed td.sl', { hasText: 'CLOSED' }).count(), 1);
+  assert.strictEqual(await page.locator('#stations tr.closed td.sl', { hasText: 'CLOSED' }).count(), 2);   /* both sides */
   const notes = await page.locator('#issueList .issue.note').allInnerTexts();
   assert.ok(notes.some(t => /open stations with nobody/.test(t)), notes.join('\n'));
   await page.screenshot({ path: path.join(SHOTS, 'stations.png') });
+  await page.click('[data-act="view"][data-v="timeline"]');
+  await page.waitForSelector('#gantt:not([hidden]) .grow');
+});
+
+test('station screen: waiter | station | junior waiter; the crew list in sections; picked crew go to their side', async () => {
+  await page.click('[data-act="view"]:not([data-v="timeline"])');
+  await page.waitForSelector('#stations:not([hidden]) table.stc');
+  const heads = await page.locator('#stations table.stc thead th').allInnerTexts();
+  assert.deepStrictEqual(heads.slice(0, 4).map(h => h.trim()), ['Waiter', 'ST #', 'Tables', 'Junior waiter']);
+  const cells = await page.locator('#stations table.stc tbody tr:not(.closed)').first().locator('td').evaluateAll(tds => tds.map(td => td.className.split(' ')[0]));
+  assert.deepStrictEqual(cells.slice(0, 4), ['sl', 'lb', 'tb', 'sl']);
+  /* the crew list: waiters, junior waiters, then the rest */
+  const secs = await page.locator('#crewList .crewsec').evaluateAll(els => els.map(e => e.getAttribute('data-sec')));
+  assert.deepStrictEqual(secs.filter(x => x !== 'other'), ['waiter', 'junior']);
+  let S = await state();
+  const role = p => M.roleOf(p);
+  const under = async sec => page.locator('#crewList .crewsec[data-sec="' + sec + '"] ~ .crew').evaluateAll((els, sec) => {
+    const out = []; for (const el of els) { let h = el.previousElementSibling; while (h && !h.classList.contains('crewsec')) h = h.previousElementSibling; if (h.getAttribute('data-sec') === sec) out.push(el.getAttribute('data-crew')); } return out; }, sec);
+  const ws = await under('waiter'), js = await under('junior');
+  assert.ok(ws.length && js.length);
+  assert.ok(ws.every(c => role(S.crew[c].position) === 'waiter'), 'waiters only');
+  assert.ok(js.every(c => role(S.crew[c].position) === 'junior'), 'junior waiters only');
+  const st = S.stations.find((x, i) => i > 3 && /^\d/.test(x.label));
+  /* pick a junior waiter and a waiter, put them on a station: each goes to their own side */
+  const free = c => page.locator('#crewList .crew[data-crew="' + c + '"]');
+  const jw = (await under('junior')).find(c => !(S.days['2026-12-06'].assigns.some(a => a.crew === c)));
+  const w = (await under('waiter')).find(c => !(S.days['2026-12-06'].assigns.some(a => a.crew === c)));
+  await free(jw).click({ modifiers: ['Control'] }); await free(w).click({ modifiers: ['Control'] });
+  await page.locator('#stations td[data-sdrop="' + st.id + ':0"]').click({ position: { x: 4, y: 4 } });
+  S = await state();
+  const bd = Object.values(S.duties).find(d => d.stations).id;
+  assert.deepStrictEqual(S.days['2026-12-06'].stations[bd][st.id].crew, [w, jw]);
+  await page.screenshot({ path: path.join(SHOTS, 'stations-sides.png') });
+  /* Templates: a duty can go on the MDR, W.F.M or Others page */
+  await page.click('[data-tab="templates"]');
+  const opts = await page.locator('#tab-templates select[data-ds]').first().locator('option').allInnerTexts();
+  assert.deepStrictEqual(opts, ['MDR', 'WFM', 'Others']);
+  await page.click('[data-tab="board"]');
   await page.click('[data-act="view"][data-v="timeline"]');
   await page.waitForSelector('#gantt:not([hidden]) .grow');
 });

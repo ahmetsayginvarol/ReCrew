@@ -27,6 +27,18 @@
   /* kinds of day. A turnaround day is a port day where guests leave and new ones board. */
   var KINDS = ['sea', 'port', 'turn'];
   var KIND_NAME = { sea: 'Sea day', port: 'Port day', turn: 'Turnaround day' };
+  /* the pages of the printout: the main dining room, the buffet (W.F.M / Horizon Court), and everything else */
+  var SHEETS = ['MDR', 'WFM', 'Others'];
+  var WFM_RE = /w\.?\s?f\.?\s?m|buffet|horizon|\bhc\b/i;
+  function isWfm(name) { return WFM_RE.test(name || ''); }
+  /* waiter or junior waiter, from the position as the crew list writes it ("WTR", "JWTR", "Jr. Waiter") */
+  function roleOf(pos) {
+    var s = String(pos || '').trim().toLowerCase();
+    if (!s) return '';
+    if (/^j\.?\s?wtr$/.test(s) || (/\b(jr|jnr|junior|asst|assistant)\b/.test(s) && /wait|wtr/.test(s))) return 'junior';
+    if (/^wtr$/.test(s) || /^(senior |sr\.? )?wait(er|ress|staff)$/.test(s)) return 'waiter';
+    return '';
+  }
   function onFrom(rs) { var o = {}; KINDS.forEach(function (k) { o[k] = !!(rs[k] || []).length; }); return o; }
   /* the hours a duty runs on a kind of day: none when it is not ticked for that kind */
   function hours(d, kind) { if (!d) return []; if (d.on && d.on[kind] === false) return []; return (d.ranges && d.ranges[kind]) || []; }
@@ -40,9 +52,9 @@
       ['TEA TIME HC ON DUTY', 'WFM', '06:30-11:00 & 15:00-16:00', '06:30-11:00 & 15:00-16:00'],
       ['LUNCH W.F.M', 'WFM', '09:30-11:00 & 11:30-16:00', '09:30-11:00 & 11:30-16:00'],
       ['HC SERVICE', 'WFM', '11:30-13:30', '11:30-13:30'],
-      ['QUARANTINE TEAM', 'WFM', '06:00-09:00 & 11:30-14:00', '06:00-09:00 & 11:30-14:00'],
-      ['SHORESIDE WATER STATION', 'WFM', '', '12:00-14:30'],
-      ['BELLBOX PANTRY WITH 1/2 BREAK', 'WFM', '09:00-15:00', '06:00-12:00']
+      ['QUARANTINE TEAM', 'Others', '06:00-09:00 & 11:30-14:00', '06:00-09:00 & 11:30-14:00'],
+      ['SHORESIDE WATER STATION', 'Others', '', '12:00-14:30'],
+      ['BELLBOX PANTRY WITH 1/2 BREAK', 'Others', '09:00-15:00', '06:00-12:00']
     ];
     var out = {};
     list.forEach(function (d, i) {
@@ -121,7 +133,7 @@
       view: { from: 5 * 60, to: 23 * 60 + 30 },
       snap: 15,
       listPos: '',
-      sheets: { MDR: 'MAIN DINING ROOM', WFM: 'W.F.M / HORIZON COURT' }
+      sheets: { MDR: 'MAIN DINING ROOM', WFM: 'W.F.M / HORIZON COURT', Others: 'OTHER DUTIES' }
     };
   }
   function empty() {
@@ -154,6 +166,13 @@
       if (d.target.turn === undefined) d.target.turn = d.target.port || 0;
       if (!d.on) d.on = onFrom(d.ranges);
     });
+    /* a third page, Others (Dec 2026): what is not W.F.M related leaves the W.F.M page, once */
+    if (!S.othersSheet) {
+      S.settings.sheets = S.settings.sheets || {};
+      if (!S.settings.sheets.Others) S.settings.sheets.Others = 'OTHER DUTIES';
+      Object.keys(S.duties).forEach(function (k) { var d = S.duties[k]; if (d.sheet === 'WFM' && !isWfm(d.name)) d.sheet = 'Others'; });
+      S.othersSheet = 1;
+    }
     S.version = VERSION;
     return S;
   }
@@ -489,7 +508,7 @@
   }
 
   /* ---- importing an existing schedule (read by Crew Assigner's parser) into a day ---- */
-  function sheetLabel(name) { return /w\.?f\.?m|buffet|horizon|\bhc\b/i.test(name) ? 'WFM' : 'MDR'; }
+  function sheetLabel(name) { return /\bother/i.test(name) ? 'Others' : isWfm(name) ? 'WFM' : 'MDR'; }
   function kindOf(meta) {
     meta = meta || {};
     var sea = meta.sea || '';
@@ -654,7 +673,7 @@
     });
   }
 
-  var api = { dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };

@@ -47,7 +47,8 @@
   /* ---- the blocks of a sheet: one per duty, the station chart first ---- */
   function blocksOf(sheet, colorOf) {
     var gs = sheet.halves[0].concat(sheet.halves[1]);
-    gs.sort(function (a, b) { return (b.chart ? 1 : 0) - (a.chart ? 1 : 0); });
+    /* station charts first; on the W.F.M and Others pages the duties run from the earliest to the latest */
+    gs.sort(function (a, b) { return (b.chart ? 1 : 0) - (a.chart ? 1 : 0) || (sheet.sheet !== 'MDR' && a.start !== undefined ? L.byStart(a, b) : 0); });
     return gs.map(function (g) {
       var b = { duty: g.duty, name: g.name, hours: g.hours, count: g.count, color: colorOf(g.duty), chart: !!g.chart, rows: [] };
       if (g.chart) {
@@ -293,14 +294,14 @@
     o.push({ t: 'line', x1: x, y1: y, x2: x + w, y2: y, c: LINE, lw: 0.25 });
   }
 
-  /* the station table: ST | tables | name | name */
+  /* the station table: waiter | ST | tables | junior waiter, the station in the middle */
   function chartCols(x, w, k, meas, b) {
     var s = k.s, lw = 0;
     /* sized for station numbers; a post without tables (PASTRY, STBY / SET-UP) also uses the tables column */
     b.rows.forEach(function (r) { if (r.type === 'st' && r.tables) lw = Math.max(lw, meas(r.label, 'InterBold', s * 0.9)); });
     lw = Math.min(Math.max(lw + k.pad * 2, s * PT * 3), w * 0.22);
     var tw = Math.min(w * 0.24, s * PT * 9.5), nw = (w - lw - tw) / 2;
-    return { l: x, lw: lw, t: x + lw, tw: tw, n1: x + lw + tw, n2: x + lw + tw + nw, nw: nw };
+    return { n1: x, nw: nw, l: x + nw, lw: lw, t: x + nw + lw, tw: tw, n2: x + nw + lw + tw };
   }
   function drawChartRow(o, r, x, y, w, h, by, k, meas, b) {
     var s = k.s, pad = k.pad, c = chartCols(x, w, k, meas, b);
@@ -313,16 +314,17 @@
       /* a third lead or more: on the label side */
       if (r.people.length > 2) {
         var more = fitText(meas, r.people.slice(2).map(function (p) { return p.name; }).join(', '), 'InterSemi', s * 0.8, c.lw + c.tw - pad);
-        o.push({ t: 'text', x: x + pad * 0.6, y: by, s: more.s, f: 'InterSemi', c: INK, v: more.t, kind: 'name' });
+        o.push({ t: 'text', x: c.l + pad * 0.6, y: by, s: more.s, f: 'InterSemi', c: INK, v: more.t, kind: 'name' });
       }
       o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: LINE, lw: 0.25 });
       return;
     }
     if (r.type === 'sthead') {
       var hs = s * 0.56, hy = y + h / 2 + hs * PT * 0.36;
+      o.push({ t: 'text', x: c.n1 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'WAITER', cs: 0.3 });
       o.push({ t: 'text', x: c.l + c.lw / 2, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'ST', a: 'center', cs: 0.3 });
       o.push({ t: 'text', x: c.t + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'TABLES', cs: 0.3 });
-      o.push({ t: 'text', x: c.n1 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'CREW', cs: 0.3 });
+      o.push({ t: 'text', x: c.n2 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'JUNIOR WAITER', cs: 0.3 });
       o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: '#b9c3cc', lw: 0.35 });
       return;
     }
@@ -337,9 +339,10 @@
       var ts = Math.min(s * 0.7, s * 0.7 * (c.tw - pad) / Math.max(0.1, meas(tt, 'Inter', s * 0.7)));
       o.push({ t: 'text', x: c.t + pad * 0.6, y: by, s: ts, f: 'Inter', c: /^\d/.test(tt) ? MUTED : INK, v: tt });
     }
-    o.push({ t: 'line', x1: c.n1, y1: y + h * 0.18, x2: c.n1, y2: y + h * 0.82, c: LINE, lw: 0.25 });
+    o.push({ t: 'line', x1: c.l, y1: y + h * 0.18, x2: c.l, y2: y + h * 0.82, c: LINE, lw: 0.25 });
+    o.push({ t: 'line', x1: c.n2, y1: y + h * 0.18, x2: c.n2, y2: y + h * 0.82, c: LINE, lw: 0.25 });
     if (r.closed) {
-      o.push({ t: 'text', x: c.n1 + c.nw, y: by, s: s * 0.74, f: 'InterSemi', c: FAINT, v: 'CLOSED', a: 'center', cs: 0.6 });
+      [c.n1, c.n2].forEach(function (nx) { o.push({ t: 'text', x: nx + c.nw / 2, y: by, s: s * 0.74, f: 'InterSemi', c: FAINT, v: 'CLOSED', a: 'center', cs: 0.6 }); });
     } else {
       [0, 1].forEach(function (i) {
         var p = r.people && r.people[i]; if (!p) return;

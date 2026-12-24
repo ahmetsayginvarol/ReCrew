@@ -201,11 +201,16 @@
     var d = day(), x = S.duties[dutyId], c = M.chart(S, ui.iso, dutyId);
     var hours = T.rangesText(M.hours(x, d.kind));
     var nonLeads = Object.keys(c.on).filter(function (cid) { return !c.on[cid].lead; }).sort(function (a, b) { return name(a).localeCompare(name(b)); });
-    function opts(cur) {
+    function opts(cur, slot) {
       var o = '<option value="">—</option>';
       if (cur) o += '<option value="' + cur + '" selected>' + esc(name(cur)) + '</option>';
       var free = c.free.filter(function (k) { return k !== cur; }), placed = nonLeads.filter(function (k) { return k !== cur && c.placed[k]; });
-      if (free.length) o += '<optgroup label="No station yet">' + free.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
+      /* without a station: the waiters first on the left, the junior waiters first on the right */
+      var want = slot ? 'junior' : 'waiter', other = slot ? 'waiter' : 'junior';
+      [[want, ROLE_NAME[want]], [other, ROLE_NAME[other]], ['', 'Others']].forEach(function (g) {
+        var ks = free.filter(function (k) { return roleOfCrew(k) === g[0]; });
+        if (ks.length) o += '<optgroup label="No station yet · ' + g[1] + '">' + ks.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
+      });
       if (placed.length) {
         o += '<optgroup label="Move here (swap)">' + placed.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + ' — ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
         o += '<optgroup label="Also here (a second place)">' + placed.map(function (k) { return '<option value="+' + k + '">' + esc(name(k)) + ' + ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
@@ -214,11 +219,13 @@
     }
     var rows = c.rows.map(function (r) {
       var sid = r.station.id, tint = r.station.tint ? ' style="background:#' + esc(r.station.tint) + '"' : '';
-      var slots = r.closed ? '<td class="sl" colspan="2">CLOSED</td>' : [0, 1].map(function (i) {
+      var slot = function (i) {
+        if (r.closed) return '<td class="sl s' + i + '">CLOSED</td>';
         var cur = r.crew[i];
-        return '<td class="sl' + (cur ? ' filled' : '') + '" data-sdrop="' + sid + ':' + i + '"' + tint + '><select data-slot="' + sid + ':' + i + '" aria-label="' + esc((r.station.label || 'Row') + ' place ' + (i + 1)) + '">' + opts(cur) + '</select></td>';
-      }).join('');
-      return '<tr class="' + (r.closed ? 'closed' : '') + '"><td class="lb"' + tint + '>' + esc(r.station.label) + '</td><td class="tb"' + tint + '>' + esc(r.station.tables) + '</td>' + slots +
+        return '<td class="sl s' + i + (cur ? ' filled' : '') + '" data-sdrop="' + sid + ':' + i + '"' + tint + '><select data-slot="' + sid + ':' + i + '" aria-label="' + esc((r.station.label || 'Row') + ' ' + (i ? 'junior waiter' : 'waiter')) + '">' + opts(cur, i) + '</select></td>';
+      };
+      /* the station in the middle: the waiter on its left, the junior waiter on its right */
+      return '<tr class="' + (r.closed ? 'closed' : '') + '">' + slot(0) + '<td class="lb"' + tint + '>' + esc(r.station.label) + '</td><td class="tb"' + tint + '>' + esc(r.station.tables) + '</td>' + slot(1) +
         '<td class="cl"><label title="Closed today"><input type="checkbox" data-closed="' + sid + '"' + (r.closed ? ' checked' : '') + '> closed</label></td></tr>';
     }).join('');
     var others = M.stationDuties(S, ui.iso).filter(function (o) { return o.id !== dutyId && M.chart(S, ui.iso, o.id).rows.some(function (r) { return r.closed || r.crew[0] || r.crew[1]; }); });
@@ -228,7 +235,8 @@
       '<div class="free"><b>' + (c.free.length ? c.free.length + ' without a station' : '✓ Everyone has a station') + '</b>' +
       '<span class="muted" style="font-size:12px"> — drag a name onto a place, tap a name then a place, or pick from the lists. Names dropped from the left join ' + esc(x.name) + '.</span>' +
       (c.free.length ? '<div class="schips">' + c.free.map(function (k) { return '<span class="schip' + (isPicked(k) ? ' sel' : '') + '" draggable="true" data-schip="' + k + '">' + esc(name(k)) + '</span>'; }).join('') + '</div>' : '') + '</div>' +
-      '<table class="stc"><thead><tr><th>ST #</th><th>Tables</th><th colspan="2">' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted" style="font-weight:400">Leads show here (tick “Leads this group” on the Timeline)</span>') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+      '<div class="stleads"><b>Leads</b> ' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted">none yet (tick “Leads this group” on the Timeline)</span>') + '</div>' +
+      '<table class="stc"><thead><tr><th class="s0">Waiter</th><th>ST #</th><th>Tables</th><th class="s1">Junior waiter</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
     $('#dayArea').classList.toggle('target-hint', picked().length > 0);
   }
   /* copy another duty's chart here (breakfast to lunch) */
@@ -341,14 +349,26 @@
     if (pos) list = list.filter(function (p) { return posOf(p) === pos; });
     if (ui.onlyFree) list = list.filter(function (p) { return !on[p.id]; });
     list.sort(function (a, b) { return (crewStatus(a).ok ? 0 : 1) - (crewStatus(b).ok ? 0 : 1) || a.name.localeCompare(b.name); });
-    $('#crewList').innerHTML = list.length ? list.map(function (p) {
+    var item = function (p) {
       var st = crewStatus(p);
       return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '') + (skillsOf(p).length ? '\nSkills: ' + skillsOf(p).join(', ') : '')) + '">' +
         '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 ? '<div class="pos">' + esc(p.position || '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
         (on[p.id] ? '<span class="tag ok">on</span>' : '') + (st.tag ? '<span class="tag ' + (st.ok ? 'warn' : 'bad') + '">' + esc(st.tag) + '</span>' : '') + '</div>';
-    }).join('') : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
+    };
+    /* on a station screen the list comes in two sections, waiters and junior waiters (then everyone else) */
+    var html = '';
+    if (ui.view !== 'timeline' && S.duties[ui.view]) {
+      [['waiter', ROLE_NAME.waiter], ['junior', ROLE_NAME.junior], ['', 'Other positions']].forEach(function (g) {
+        var ps = list.filter(function (p) { return M.roleOf(p.position) === g[0]; });
+        if (ps.length) html += '<div class="crewsec" data-sec="' + (g[0] || 'other') + '">' + g[1] + ' <span>' + ps.length + '</span></div>' + ps.map(item).join('');
+      });
+    } else html = list.map(item).join('');
+    $('#crewList').innerHTML = list.length ? html : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
     renderPickBar();
   }
+
+  var ROLE_NAME = { waiter: 'Waiters', junior: 'Junior waiters' };
+  function roleOfCrew(cid) { return S.crew[cid] ? M.roleOf(S.crew[cid].position) : ''; }
 
   /* the position filter above the crew list: every position on the crew, with how many hold it */
   var NOPOS = '~none';
@@ -426,7 +446,9 @@
       ids.forEach(function (cid) {
         var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === ui.view; });
         if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !M.hours(x, d.kind).length)) { skipped.push(cid); return; }
-        var sl = slots.shift(); if (!sl) { skipped.push(cid); return; }
+        /* a waiter to a left place, a junior waiter to a right one, when one is still open; else the next open place */
+        var want = { waiter: '0', junior: '1' }[roleOfCrew(cid)], at = want ? slots.findIndex(function (k) { return k.slice(-1) === want; }) : -1;
+        var sl = slots.splice(at >= 0 ? at : 0, 1)[0]; if (!sl) { skipped.push(cid); return; }
         if (!on) M.addAssign(S, ui.iso, cid, ui.view);
         var q = sl.split(':'); M.place(S, ui.iso, ui.view, q[0], +q[1], cid, true);
       });
@@ -1208,7 +1230,7 @@
             tmCell(d, kind, off) + '</div>';
         }
         return '<tr><td><span class="sw" style="background:' + COLORS[i % COLORS.length] + ';display:inline-block"></span></td><td><input type="text" data-dn="' + d.id + '" value="' + esc(d.name) + '"></td>' +
-          '<td><select data-ds="' + d.id + '">' + ['MDR', 'WFM'].map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
+          '<td><select data-ds="' + d.id + '">' + M.SHEETS.concat(M.SHEETS.indexOf(d.sheet) < 0 ? [d.sheet] : []).map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
           M.KINDS.map(function (k) { return '<td>' + times(k) + '</td>'; }).join('') +
           '<td><div class="tgts">' + M.KINDS.map(function (k) { return '<input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="' + k + '" value="' + ((d.target || {})[k] || '') + '" title="Target on ' + kindWord(k) + 's"' + (on[k] === false ? ' disabled' : '') + '>'; }).join('') + '</div></td>' +
           '<td><select data-dh="' + d.id + '"><option value="0"' + (!d.half ? ' selected' : '') + '>Either half</option><option value="1"' + (d.half === 1 ? ' selected' : '') + '>Left half</option><option value="2"' + (d.half === 2 ? ' selected' : '') + '>Right half</option></select></td>' +

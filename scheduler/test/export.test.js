@@ -79,16 +79,16 @@ test('the exported file imports back into the Scheduler as the same day', () => 
   assert.deepStrictEqual(sig(S2), sig(S));
 });
 
-test('one page per sheet: two sheets, MDR first, halves balanced', () => {
+test('one page per sheet: MDR, WFM, Others, halves balanced', () => {
   const S = build();
   const sh = L.sheets(S, '2026-12-06');
-  assert.deepStrictEqual(sh.map(s => s.sheet), ['MDR', 'WFM']);
+  assert.deepStrictEqual(sh.map(s => s.sheet), ['MDR', 'WFM', 'Others']);
   sh.forEach(s => {
     const a = s.halves[0].reduce((n, g) => n + g.lines, 0), b = s.halves[1].reduce((n, g) => n + g.lines, 0);
     assert.ok(Math.abs(a - b) <= Math.max(...s.halves.flat().map(g => g.lines)), s.sheet + ' halves ' + a + '/' + b);
   });
   const { res } = roundTrip(S, '2026-12-06');
-  assert.deepStrictEqual(res.sheets, ['6 Dec', '6 Dec WFM']);
+  assert.deepStrictEqual(res.sheets, ['6 Dec', '6 Dec WFM', '6 Dec Others']);
 });
 
 test('leads of the first group in each half stay with their group', () => {
@@ -101,7 +101,7 @@ test('leads of the first group in each half stay with their group', () => {
   day.assigns = day.assigns.filter(a => a.duty !== lone || a.lead);
   M.addAssign(S, iso, 'c23', lone);
   const { res } = roundTrip(S, iso);
-  assert.deepStrictEqual(res.meta.leads.filter(n => n !== S.settings.sheets.MDR && n !== S.settings.sheets.WFM), []);
+  assert.deepStrictEqual(res.meta.leads.filter(n => !Object.values(S.settings.sheets).includes(n)), []);
   const title = {}; res.blocks.forEach(b => { title[b.key] = b.title; });
   const got = res.entries.map(e => [N.key(e.name), T.stripTimes(title[e.blockKey]), !!e.lead].join('|')).sort();
   const want = day.assigns.map(a => [N.key(S.crew[a.crew].name), S.duties[a.duty].name, !!a.lead].join('|')).sort();

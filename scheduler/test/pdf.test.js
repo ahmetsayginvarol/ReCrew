@@ -41,7 +41,7 @@ function pages(S) {
 for (const [label, n, st] of [['a small day', 12, false], ['a full day', 90, false], ['a day with the station chart', 75, true]]) {
   test(label + ': everyone printed in full, inside the page, one page per sheet', () => {
     const S = day(n, st), pg = pages(S);
-    assert.deepStrictEqual(pg.map(p => p.sheet), ['MDR', 'WFM']);
+    assert.deepStrictEqual(pg.map(p => p.sheet), ['MDR', 'WFM', 'Others']);
     const names = pg.flatMap(p => p.ops.filter(o => o.kind === 'name'));
     const want = [...new Set(S.days[ISO].assigns.map(a => S.crew[a.crew].name))].sort();
     assert.deepStrictEqual([...new Set(names.map(o => o.full))].sort(), want);
@@ -70,9 +70,9 @@ test('the chart: closed stations, leads, personal hours and notes', () => {
   assert.ok(txt.includes('3 · 4 · 5 · 6 · 7'), 'tables of ST 1');
 });
 
-test('the PDF itself: Inter embedded, two pages', () => {
+test('the PDF itself: Inter embedded, one page per sheet', () => {
   const d = PDF.build(jsPDF, day(75, true), ISO, { printedAt: '6 Dec 09:00' }), out = d.output();
   assert.ok(out.startsWith('%PDF-'));
-  assert.strictEqual(d.getNumberOfPages(), 2);
+  assert.strictEqual(d.getNumberOfPages(), 3);
   assert.match(out, /Inter/);
 });

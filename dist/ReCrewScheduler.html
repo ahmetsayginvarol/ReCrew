@@ -182,8 +182,8 @@ dialog::backdrop{background:rgba(14,34,51,.45)}
 table.stc{border-collapse:collapse;background:#fff;width:100%;max-width:980px}
 table.stc th,table.stc td{border:1px solid #b9c3cc;padding:3px 6px;font-size:13px}
 table.stc th{background:#d9d9d9;text-align:left}
-table.stc td.lb{font-weight:700;text-align:center;white-space:nowrap;width:70px}
-table.stc td.tb{color:#334;min-width:170px}
+table.stc td.lb{font-weight:700;text-align:center;white-space:nowrap;width:70px;border-left:2px solid #8a97a3}
+table.stc td.tb{color:#334;min-width:150px;border-right:2px solid #8a97a3}
 table.stc td.sl{width:30%;padding:2px}
 table.stc td.sl select{width:100%;height:30px;border:1px solid transparent;border-radius:5px;background:transparent;padding:0 4px}
 table.stc td.sl select:hover,table.stc td.sl select:focus{border-color:var(--line);background:#fff}
@@ -339,6 +339,14 @@ table.grid input.tm:disabled{background:#f3f4f6;color:#9aa3ad}
 .split:hover::before,.split.on::before{background:var(--accent,#0c7a8c);width:3px;left:3px}
 .split:hover::after,.split.on::after{opacity:1}
 body.splitting,body.splitting *{cursor:col-resize !important;user-select:none}
+
+/* the station chart: waiter | ST | tables | junior waiter */
+table.stc th.s0,table.stc th.s1{text-align:center}
+table.stc td.sl.s0 select{text-align:right;text-align-last:right}
+.stleads{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 6px;font-size:13px}
+/* the crew list's sections on a station screen */
+.crewsec{position:sticky;top:0;z-index:1;background:#eef2f5;border-bottom:1px solid var(--line);padding:5px 10px;font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:#334155}
+.crewsec span{font-weight:600;color:var(--muted);margin-left:4px}
 </style>
 </head>
 <body>
@@ -861,8 +869,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* a header typed entirely in brackets, e.g. "(BREAKFAST HC ON DUTY @ 5:30 TILL 11:30) & (BBX Pantry …)" */
   function wrappedHeader(s) { return /^\s*\(/.test(s) && TIME_RE.test(s) && !/[A-Za-z]{2}/.test(stripParens(s).replace(/\b(and|&)\b/gi, '')); }
 
-  /* "Tayer, Salvador Jr. De Belen (RC)" -> {base, tags:['RC']}; returns null when text is not name-shaped */
+  /* "Doe, John Jr. De Leon (RC)" -> {base, tags:['RC']}; returns null when text is not name-shaped */
   function splitName(raw) {
+    /* a bracket typed on one side only: "Doe John Paul HC)" or cut short "Roe, Jane (D-LINEN-3" */
+    var op = (raw.match(/\(/g) || []).length, cp = (raw.match(/\)/g) || []).length;
+    if (cp > op) raw = raw.replace(/\s([A-Za-z][^()\s]{0,14})\)\s*$/, ' ($1)');
+    else if (op > cp) raw = raw.replace(/\(([^()]*)$/, '($1)');
     var s = ' ' + raw + ' ', tags = [], hours = '', notes = [];
     s = s.replace(/\(([^)]*)\)/g, function (m, inner) {
       var t = inner.trim();
@@ -1089,7 +1101,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           else if (one && (rowIdx || rowLabel[r]) && nameCols.indexOf(c) >= 0 && !ROLE_WORD.test(text) && !HEADER_KW.test(text)) { it.type = 'name'; it.nm = { base: text, tags: [], hours: '', note: '', caps: false }; it.review = 'single word'; }
           /* anything else typed on a numbered crew row, in a name column, is a person (a header never sits on a numbered row) */
           else if ((rowIdx || rowLabel[r]) && nameCols.indexOf(c) >= 0 && e.c1 === e.c0 && /[A-Za-zÀ-ÿ]{2}/.test(stripParens(text)) && text.length <= 80 && !timeOutside(text) && !HEADER_KW.test(stripParens(text)) && !ROLE_WORD.test(text)) {
-            /* a name typed in small letters ("brozoto king nathaniel (wine team)") is still a person: shown with capitals */
+            /* a name typed in small letters ("roe jane marie (wine team)") is still a person: shown with capitals */
             var lc = splitName(text.replace(/(^|[\s,(])([a-zà-ÿ])/g, function (z, p, ch) { return p + ch.toUpperCase(); }));
             it.type = 'name'; it.nm = lc && text === text.toLowerCase() ? lc : { base: clean(text.replace(/\([^)]*\)/g, ' ')), tags: [], hours: '', note: '', caps: false }; it.review = 'unusual name';
           }
@@ -1116,14 +1128,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         var timeHdr = row.some(function (o) { return o.type === 'header' && !o.capsHdr; });
         var side = row.some(function (o) { return o.type === 'name' || o.capsHdr; });
         var above = at[(it.r0 - 1) * cols + it.c0];
-        var leftLabel = row.some(function (o) { return o.type === 'header' && !o.capsHdr && o.c1 === it.c0 - 1 && o.r0 === o.r1 && timeOutside(o.text); });   /* "Buffet WFM @ 05:30 | DE GUZMAN MARRY" */
+        var leftLabel = row.some(function (o) { return o.type === 'header' && !o.capsHdr && o.c1 === it.c0 - 1 && o.r0 === o.r1 && timeOutside(o.text); });   /* "Buffet WFM @ 05:30 | DOE JANE" */
         if ((side && !timeHdr) || leftLabel || (above && above.type === 'name')) {
           it.type = 'name';
           for (var hr1 = it.r0; hr1 <= it.r1; hr1++) for (var hc1 = it.c0; hc1 <= it.c1; hc1++) if (hdrAt[hr1 * cols + hc1] === it) delete hdrAt[hr1 * cols + hc1];
         }
       });
       /* with no fill colours to go by, a name written across two columns right under a list of names
-         ("Ner Magnolia Zarah Abalos (W/Inc)" merged over E:F) continues that list */
+         ("Roe Jane Ann Smith (W/Inc)" merged over E:F) continues that list */
       items.forEach(function (it) {
         if (!it.weakHdr || it.type !== 'header') return;
         var above = at[(it.r0 - 1) * cols + it.c0] || at[(it.r0 - 1) * cols + it.c1];
@@ -1219,7 +1231,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             var gapFree = next && next.type === 'name' && next.r0 === it2.r0 && next.c0 > it2.c1 && (function () {
               for (var gc = it2.c1 + 1; gc < next.c0; gc++) if (cell[it2.r0][gc]) return false; return true; })();
             if (!isSub && it2.r0 === it2.r1 && gapFree && (strong || HEADER_KW.test(text2) || it2.c0 === it2.c1)) {
-              /* shift label on the left of the name, e.g. "Buffet WFM @ 05:30 TILL 11:30 | De Guzman Marry Anne (HC)".
+              /* shift label on the left of the name, e.g. "Buffet WFM @ 05:30 TILL 11:30 | Doe Jane Ann (HC)".
                  Names on the rows right below with no label of their own belong to the same shift. */
               var pb = getBlock(sheetIdx + '|' + bandIdx + '|' + it2.r0 + '|' + it2.c0, clean(text2), it2.r0);
               hdrBlock.set(it2, pb.key);
@@ -1495,16 +1507,64 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         stationed[b.key] = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; }).length;
       });
     }
+    /* a sheet whose main service is run in the other dining room is that room's schedule from top to bottom:
+       the duties on its other half ("FRESCOBALDI SALES OFF ONLY.", "HC Service from 11:30 …", "BellBox Support …")
+       are that room's crew too. Only when another sheet holds the rest of the schedule. */
+    var tableSheets = {};
+    Object.keys(stationed).forEach(function (k) {
+      var b = out.blocks.find(function (z) { return z.key === k; });
+      var es = out.entries.filter(function (e) { return e.blockKey === k && !e.lead; });
+      if (es.some(function (e) { return /^ST\b/.test(e.paper); })) tableSheets[b.sheet] = (b.title.match(roomRe || /$^/) || [''])[0] || 'other dining room';
+    });
+    var sheetSkip = {};
+    Object.keys(tableSheets).forEach(function (sh) {
+      var elsewhere = out.entries.some(function (e) { return !e.lead && e.sheet !== sh && !stationed[e.blockKey] && !tableSheets[e.sheet]; });
+      if (!elsewhere) return;
+      out.blocks.forEach(function (b) {
+        if (b.sheet !== sh || stationed[b.key]) return;
+        var n = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; }).length;
+        stationed[b.key] = n; sheetSkip[b.key] = sh;
+      });
+    });
     /* the manager can choose to read the other dining room as well */
     if (opts.allRooms && Object.keys(stationed).length) { out.otherRoomsRead = Object.keys(stationed).length; stationed = {}; }
-    var skippedKeys = Object.keys(stationed);
+    var skippedKeys = Object.keys(stationed).filter(function (k) { return stationed[k] || sheetSkip[k]; });
     if (skippedKeys.length) {
       out.skippedServices = skippedKeys.map(function (k) { var b = out.blocks.find(function (z) { return z.key === k; }); var own = out.entries.some(function (e) { return e.blockKey === k && /^ST\b/.test(e.paper); }); var rm = (b.title.match(roomRe || /$^/) || [''])[0]; return { title: b.title, sheet: b.sheet, crew: stationed[k], stations: own, room: rm }; });
-      out.entries = out.entries.filter(function (e) { return !stationed[e.blockKey]; });
-      out.blocks = out.blocks.filter(function (b) { return !stationed[b.key]; });
+      out.entries = out.entries.filter(function (e) { return !(e.blockKey in stationed); });
+      out.blocks = out.blocks.filter(function (b) { return !(b.key in stationed); });
       out.warnings = out.warnings.filter(function (w) { return !out.skippedServices.some(function (x) { return w.indexOf('under "' + x.title + '"') >= 0; }); });
+      var bySheet = {};
+      out.skippedServices = out.skippedServices.filter(function (x, i) {
+        var k = skippedKeys[i]; if (!sheetSkip[k]) return true;
+        var g = bySheet[sheetSkip[k]] = bySheet[sheetSkip[k]] || { groups: 0, crew: 0 }; g.groups++; g.crew += x.crew; return false;
+      });
+      Object.keys(bySheet).forEach(function (sh) { out.warnings.push('Not read: the rest of sheet "' + sh + '" (' + bySheet[sh].groups + ' more groups, ' + bySheet[sh].crew + ' crew): it is the ' + tableSheets[sh] + ' schedule.'); });
       out.skippedServices.forEach(function (x) { out.warnings.push('Not read: "' + x.title + '" (' + x.sheet + ', ' + x.crew + ' crew) ' + (x.stations ? 'already has stations assigned on the schedule, so it belongs to another dining room.' : 'names the other dining room (' + x.room + ').')); });
     }
+    /* the same crew listed a second time under a duty with no hours of its own ("BBX Pantry Cleaning 1/2 hour
+       Check off with BBOX manager" under the breakfast crew) is a side duty, not another shift: they stay in
+       their own group, and that group is told about the duty */
+    (function () {
+      function nk(n) { return String(n).toLowerCase().replace(/[^a-zà-ÿ ]+/g, ' ').split(' ').filter(Boolean).sort().join(' '); }
+      out.blocks.slice().forEach(function (b) {
+        if (TIME_RE.test(stripParens(b.title)) || TIME_RE.test(b.title)) return;
+        var es = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; });
+        if (es.length < 4) return;
+        var other = {}, owners = {};
+        out.entries.forEach(function (e) { if (e.lead || e.blockKey === b.key || e.sheet !== b.sheet) return; var k = nk(e.name); other[k] = 1; (owners[k] = owners[k] || {})[e.blockKey] = 1; });
+        var dup = es.filter(function (e) { return other[nk(e.name)]; });
+        if (dup.length < 0.8 * es.length) return;
+        var title = clean(stripParens(b.title)) || clean(b.title), told = {};
+        dup.forEach(function (e) { Object.keys(owners[nk(e.name)]).forEach(function (bk) { told[bk] = 1; }); });
+        Object.keys(told).forEach(function (bk) { var ob = out.blocks.find(function (z) { return z.key === bk; }); if (ob && ob.subs.indexOf('Also: ' + title) < 0 && ob.title.toLowerCase().indexOf(title.toLowerCase().slice(0, 18)) < 0) ob.subs.push('Also: ' + title); });
+        var drop = {}; dup.forEach(function (e) { drop[e.id] = 1; });
+        out.entries = out.entries.filter(function (e) { return !drop[e.id]; });
+        var left = out.entries.some(function (e) { return e.blockKey === b.key && !e.lead; });
+        if (!left) { out.entries = out.entries.filter(function (e) { return e.blockKey !== b.key; }); out.blocks = out.blocks.filter(function (z) { return z.key !== b.key; }); }
+        out.warnings.push('"' + title + '" (' + b.sheet + ') lists ' + dup.length + ' crew who already have a shift: read as their side duty' + (left ? '' : '') + '.');
+      });
+    })();
     /* sea day or port day: picks the right hours from "(SEA DAY 09:00-15:00) (PORT DAY 06:00-12:00)" */
     var dayWord = (out.meta.sea || '') + ' ' + (out.meta.port || '');
     out.meta.dayKind = /\b(at sea|sea ?days?|cruising)\b/i.test(dayWord) ? 'sea' : /[A-Za-z]{3}/.test(dayWord) ? 'port' : '';
@@ -2105,6 +2165,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* kinds of day. A turnaround day is a port day where guests leave and new ones board. */
   var KINDS = ['sea', 'port', 'turn'];
   var KIND_NAME = { sea: 'Sea day', port: 'Port day', turn: 'Turnaround day' };
+  /* the pages of the printout: the main dining room, the buffet (W.F.M / Horizon Court), and everything else */
+  var SHEETS = ['MDR', 'WFM', 'Others'];
+  var WFM_RE = /w\.?\s?f\.?\s?m|buffet|horizon|\bhc\b/i;
+  function isWfm(name) { return WFM_RE.test(name || ''); }
+  /* waiter or junior waiter, from the position as the crew list writes it ("WTR", "JWTR", "Jr. Waiter") */
+  function roleOf(pos) {
+    var s = String(pos || '').trim().toLowerCase();
+    if (!s) return '';
+    if (/^j\.?\s?wtr$/.test(s) || (/\b(jr|jnr|junior|asst|assistant)\b/.test(s) && /wait|wtr/.test(s))) return 'junior';
+    if (/^wtr$/.test(s) || /^(senior |sr\.? )?wait(er|ress|staff)$/.test(s)) return 'waiter';
+    return '';
+  }
   function onFrom(rs) { var o = {}; KINDS.forEach(function (k) { o[k] = !!(rs[k] || []).length; }); return o; }
   /* the hours a duty runs on a kind of day: none when it is not ticked for that kind */
   function hours(d, kind) { if (!d) return []; if (d.on && d.on[kind] === false) return []; return (d.ranges && d.ranges[kind]) || []; }
@@ -2118,9 +2190,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       ['TEA TIME HC ON DUTY', 'WFM', '06:30-11:00 & 15:00-16:00', '06:30-11:00 & 15:00-16:00'],
       ['LUNCH W.F.M', 'WFM', '09:30-11:00 & 11:30-16:00', '09:30-11:00 & 11:30-16:00'],
       ['HC SERVICE', 'WFM', '11:30-13:30', '11:30-13:30'],
-      ['QUARANTINE TEAM', 'WFM', '06:00-09:00 & 11:30-14:00', '06:00-09:00 & 11:30-14:00'],
-      ['SHORESIDE WATER STATION', 'WFM', '', '12:00-14:30'],
-      ['BELLBOX PANTRY WITH 1/2 BREAK', 'WFM', '09:00-15:00', '06:00-12:00']
+      ['QUARANTINE TEAM', 'Others', '06:00-09:00 & 11:30-14:00', '06:00-09:00 & 11:30-14:00'],
+      ['SHORESIDE WATER STATION', 'Others', '', '12:00-14:30'],
+      ['BELLBOX PANTRY WITH 1/2 BREAK', 'Others', '09:00-15:00', '06:00-12:00']
     ];
     var out = {};
     list.forEach(function (d, i) {
@@ -2199,7 +2271,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       view: { from: 5 * 60, to: 23 * 60 + 30 },
       snap: 15,
       listPos: '',
-      sheets: { MDR: 'MAIN DINING ROOM', WFM: 'W.F.M / HORIZON COURT' }
+      sheets: { MDR: 'MAIN DINING ROOM', WFM: 'W.F.M / HORIZON COURT', Others: 'OTHER DUTIES' }
     };
   }
   function empty() {
@@ -2232,6 +2304,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (d.target.turn === undefined) d.target.turn = d.target.port || 0;
       if (!d.on) d.on = onFrom(d.ranges);
     });
+    /* a third page, Others (Dec 2026): what is not W.F.M related leaves the W.F.M page, once */
+    if (!S.othersSheet) {
+      S.settings.sheets = S.settings.sheets || {};
+      if (!S.settings.sheets.Others) S.settings.sheets.Others = 'OTHER DUTIES';
+      Object.keys(S.duties).forEach(function (k) { var d = S.duties[k]; if (d.sheet === 'WFM' && !isWfm(d.name)) d.sheet = 'Others'; });
+      S.othersSheet = 1;
+    }
     S.version = VERSION;
     return S;
   }
@@ -2567,7 +2646,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   /* ---- importing an existing schedule (read by Crew Assigner's parser) into a day ---- */
-  function sheetLabel(name) { return /w\.?f\.?m|buffet|horizon|\bhc\b/i.test(name) ? 'WFM' : 'MDR'; }
+  function sheetLabel(name) { return /\bother/i.test(name) ? 'Others' : isWfm(name) ? 'WFM' : 'MDR'; }
   function kindOf(meta) {
     meta = meta || {};
     var sea = meta.sea || '';
@@ -2732,7 +2811,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     });
   }
 
-  var api = { dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };
@@ -2740,7 +2819,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   else { root.RS = root.RS || {}; root.RS.model = api; }
 })(typeof window !== 'undefined' ? window : this);
 </script>
-<script>/* The printed schedule and its Excel twin, in the layout used on board: one page per sheet (MDR, WFM),
+<script>/* The printed schedule and its Excel twin, in the layout used on board: one page per sheet (MDR, WFM, Others),
  * each printed as two halves side by side; groups under a header that carries the duty and its 24-hour
  * times; leads without numbers on top; numbered names below. Header wording is kept machine-readable
  * ("LUNCH W.F.M 09:30-11:00 & 11:30-16:00") so Crew Assigner's reader takes the file as it is.
@@ -2776,7 +2855,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       var hdr = dr.length ? dr : as[0].ranges;
       var leads = as.filter(function (a) { return a.lead; }), crew = as.filter(function (a) { return !a.lead; });
       crew.sort(function (x, y) { return (x.ranges[0] ? x.ranges[0][0] : 0) - (y.ranges[0] ? y.ranges[0][0] : 0) || S.crew[x.crew].name.localeCompare(S.crew[y.crew].name); });
-      var g = { duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
+      var g = { start: hdr.length ? hdr[0][0] : 1e9, order: d.order || 0, duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
         leads: leads.map(function (a) { var x = parts(S, a, hdr); return { text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }),
         rows: crew.map(function (a, i) { var x = parts(S, a, hdr); return { n: i + 1, text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }) };
       g.lines = 1 + g.leads.length + g.rows.length + 1;
@@ -2801,13 +2880,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (!bySheet[d.sheet]) { bySheet[d.sheet] = []; order.push(d.sheet); }
       bySheet[d.sheet].push(g);
     });
-    order.sort(function (a, b) { return (a === 'MDR' ? 0 : 1) - (b === 'MDR' ? 0 : 1) || a.localeCompare(b); });
+    var rank = function (sh) { var i = M.SHEETS.indexOf(sh); return i < 0 ? 99 : i; };
+    order.sort(function (a, b) { return rank(a) - rank(b) || a.localeCompare(b); });
     return order.map(function (sh) {
-      var gs = bySheet[sh], halves = split(gs);
+      var gs = bySheet[sh];
+      /* the W.F.M and Others pages run from the earliest duty to the latest; the MDR keeps the Templates order */
+      if (sh !== 'MDR') gs.sort(byStart);
+      var halves = split(gs);
       return { sheet: sh, title: (S.settings.sheets && S.settings.sheets[sh]) || sh, date: T.dateText(iso, true), kind: { port: 'PORT DAY', turn: 'TURNAROUND DAY' }[day.kind] || 'SEA DAY', port: day.port || '',
         halves: halves, lines: Math.max(lines(halves[0]), lines(halves[1])) };
     });
   }
+  function byStart(a, b) { return a.start - b.start || a.order - b.order; }
   function lines(gs) { return gs.reduce(function (s, g) { return s + g.lines; }, 0); }
   function split(gs) {
     var fixed = gs.some(function (g) { return g.half; }), chart = gs.some(function (g) { return g.chart; });
@@ -2906,7 +2990,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     return wb;
   }
 
-  var api = { sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
+  var api = { byStart: byStart, sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.layout = api; }
 })(typeof window !== 'undefined' ? window : this);
@@ -2960,7 +3044,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   /* ---- the blocks of a sheet: one per duty, the station chart first ---- */
   function blocksOf(sheet, colorOf) {
     var gs = sheet.halves[0].concat(sheet.halves[1]);
-    gs.sort(function (a, b) { return (b.chart ? 1 : 0) - (a.chart ? 1 : 0); });
+    /* station charts first; on the W.F.M and Others pages the duties run from the earliest to the latest */
+    gs.sort(function (a, b) { return (b.chart ? 1 : 0) - (a.chart ? 1 : 0) || (sheet.sheet !== 'MDR' && a.start !== undefined ? L.byStart(a, b) : 0); });
     return gs.map(function (g) {
       var b = { duty: g.duty, name: g.name, hours: g.hours, count: g.count, color: colorOf(g.duty), chart: !!g.chart, rows: [] };
       if (g.chart) {
@@ -3206,14 +3291,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     o.push({ t: 'line', x1: x, y1: y, x2: x + w, y2: y, c: LINE, lw: 0.25 });
   }
 
-  /* the station table: ST | tables | name | name */
+  /* the station table: waiter | ST | tables | junior waiter, the station in the middle */
   function chartCols(x, w, k, meas, b) {
     var s = k.s, lw = 0;
     /* sized for station numbers; a post without tables (PASTRY, STBY / SET-UP) also uses the tables column */
     b.rows.forEach(function (r) { if (r.type === 'st' && r.tables) lw = Math.max(lw, meas(r.label, 'InterBold', s * 0.9)); });
     lw = Math.min(Math.max(lw + k.pad * 2, s * PT * 3), w * 0.22);
     var tw = Math.min(w * 0.24, s * PT * 9.5), nw = (w - lw - tw) / 2;
-    return { l: x, lw: lw, t: x + lw, tw: tw, n1: x + lw + tw, n2: x + lw + tw + nw, nw: nw };
+    return { n1: x, nw: nw, l: x + nw, lw: lw, t: x + nw + lw, tw: tw, n2: x + nw + lw + tw };
   }
   function drawChartRow(o, r, x, y, w, h, by, k, meas, b) {
     var s = k.s, pad = k.pad, c = chartCols(x, w, k, meas, b);
@@ -3226,16 +3311,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       /* a third lead or more: on the label side */
       if (r.people.length > 2) {
         var more = fitText(meas, r.people.slice(2).map(function (p) { return p.name; }).join(', '), 'InterSemi', s * 0.8, c.lw + c.tw - pad);
-        o.push({ t: 'text', x: x + pad * 0.6, y: by, s: more.s, f: 'InterSemi', c: INK, v: more.t, kind: 'name' });
+        o.push({ t: 'text', x: c.l + pad * 0.6, y: by, s: more.s, f: 'InterSemi', c: INK, v: more.t, kind: 'name' });
       }
       o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: LINE, lw: 0.25 });
       return;
     }
     if (r.type === 'sthead') {
       var hs = s * 0.56, hy = y + h / 2 + hs * PT * 0.36;
+      o.push({ t: 'text', x: c.n1 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'WAITER', cs: 0.3 });
       o.push({ t: 'text', x: c.l + c.lw / 2, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'ST', a: 'center', cs: 0.3 });
       o.push({ t: 'text', x: c.t + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'TABLES', cs: 0.3 });
-      o.push({ t: 'text', x: c.n1 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'CREW', cs: 0.3 });
+      o.push({ t: 'text', x: c.n2 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'JUNIOR WAITER', cs: 0.3 });
       o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: '#b9c3cc', lw: 0.35 });
       return;
     }
@@ -3250,9 +3336,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       var ts = Math.min(s * 0.7, s * 0.7 * (c.tw - pad) / Math.max(0.1, meas(tt, 'Inter', s * 0.7)));
       o.push({ t: 'text', x: c.t + pad * 0.6, y: by, s: ts, f: 'Inter', c: /^\d/.test(tt) ? MUTED : INK, v: tt });
     }
-    o.push({ t: 'line', x1: c.n1, y1: y + h * 0.18, x2: c.n1, y2: y + h * 0.82, c: LINE, lw: 0.25 });
+    o.push({ t: 'line', x1: c.l, y1: y + h * 0.18, x2: c.l, y2: y + h * 0.82, c: LINE, lw: 0.25 });
+    o.push({ t: 'line', x1: c.n2, y1: y + h * 0.18, x2: c.n2, y2: y + h * 0.82, c: LINE, lw: 0.25 });
     if (r.closed) {
-      o.push({ t: 'text', x: c.n1 + c.nw, y: by, s: s * 0.74, f: 'InterSemi', c: FAINT, v: 'CLOSED', a: 'center', cs: 0.6 });
+      [c.n1, c.n2].forEach(function (nx) { o.push({ t: 'text', x: nx + c.nw / 2, y: by, s: s * 0.74, f: 'InterSemi', c: FAINT, v: 'CLOSED', a: 'center', cs: 0.6 }); });
     } else {
       [0, 1].forEach(function (i) {
         var p = r.people && r.people[i]; if (!p) return;
@@ -4080,11 +4167,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var d = day(), x = S.duties[dutyId], c = M.chart(S, ui.iso, dutyId);
     var hours = T.rangesText(M.hours(x, d.kind));
     var nonLeads = Object.keys(c.on).filter(function (cid) { return !c.on[cid].lead; }).sort(function (a, b) { return name(a).localeCompare(name(b)); });
-    function opts(cur) {
+    function opts(cur, slot) {
       var o = '<option value="">—</option>';
       if (cur) o += '<option value="' + cur + '" selected>' + esc(name(cur)) + '</option>';
       var free = c.free.filter(function (k) { return k !== cur; }), placed = nonLeads.filter(function (k) { return k !== cur && c.placed[k]; });
-      if (free.length) o += '<optgroup label="No station yet">' + free.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
+      /* without a station: the waiters first on the left, the junior waiters first on the right */
+      var want = slot ? 'junior' : 'waiter', other = slot ? 'waiter' : 'junior';
+      [[want, ROLE_NAME[want]], [other, ROLE_NAME[other]], ['', 'Others']].forEach(function (g) {
+        var ks = free.filter(function (k) { return roleOfCrew(k) === g[0]; });
+        if (ks.length) o += '<optgroup label="No station yet · ' + g[1] + '">' + ks.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
+      });
       if (placed.length) {
         o += '<optgroup label="Move here (swap)">' + placed.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + ' — ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
         o += '<optgroup label="Also here (a second place)">' + placed.map(function (k) { return '<option value="+' + k + '">' + esc(name(k)) + ' + ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
@@ -4093,11 +4185,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     }
     var rows = c.rows.map(function (r) {
       var sid = r.station.id, tint = r.station.tint ? ' style="background:#' + esc(r.station.tint) + '"' : '';
-      var slots = r.closed ? '<td class="sl" colspan="2">CLOSED</td>' : [0, 1].map(function (i) {
+      var slot = function (i) {
+        if (r.closed) return '<td class="sl s' + i + '">CLOSED</td>';
         var cur = r.crew[i];
-        return '<td class="sl' + (cur ? ' filled' : '') + '" data-sdrop="' + sid + ':' + i + '"' + tint + '><select data-slot="' + sid + ':' + i + '" aria-label="' + esc((r.station.label || 'Row') + ' place ' + (i + 1)) + '">' + opts(cur) + '</select></td>';
-      }).join('');
-      return '<tr class="' + (r.closed ? 'closed' : '') + '"><td class="lb"' + tint + '>' + esc(r.station.label) + '</td><td class="tb"' + tint + '>' + esc(r.station.tables) + '</td>' + slots +
+        return '<td class="sl s' + i + (cur ? ' filled' : '') + '" data-sdrop="' + sid + ':' + i + '"' + tint + '><select data-slot="' + sid + ':' + i + '" aria-label="' + esc((r.station.label || 'Row') + ' ' + (i ? 'junior waiter' : 'waiter')) + '">' + opts(cur, i) + '</select></td>';
+      };
+      /* the station in the middle: the waiter on its left, the junior waiter on its right */
+      return '<tr class="' + (r.closed ? 'closed' : '') + '">' + slot(0) + '<td class="lb"' + tint + '>' + esc(r.station.label) + '</td><td class="tb"' + tint + '>' + esc(r.station.tables) + '</td>' + slot(1) +
         '<td class="cl"><label title="Closed today"><input type="checkbox" data-closed="' + sid + '"' + (r.closed ? ' checked' : '') + '> closed</label></td></tr>';
     }).join('');
     var others = M.stationDuties(S, ui.iso).filter(function (o) { return o.id !== dutyId && M.chart(S, ui.iso, o.id).rows.some(function (r) { return r.closed || r.crew[0] || r.crew[1]; }); });
@@ -4107,7 +4201,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       '<div class="free"><b>' + (c.free.length ? c.free.length + ' without a station' : '✓ Everyone has a station') + '</b>' +
       '<span class="muted" style="font-size:12px"> — drag a name onto a place, tap a name then a place, or pick from the lists. Names dropped from the left join ' + esc(x.name) + '.</span>' +
       (c.free.length ? '<div class="schips">' + c.free.map(function (k) { return '<span class="schip' + (isPicked(k) ? ' sel' : '') + '" draggable="true" data-schip="' + k + '">' + esc(name(k)) + '</span>'; }).join('') + '</div>' : '') + '</div>' +
-      '<table class="stc"><thead><tr><th>ST #</th><th>Tables</th><th colspan="2">' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted" style="font-weight:400">Leads show here (tick “Leads this group” on the Timeline)</span>') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+      '<div class="stleads"><b>Leads</b> ' + (c.leads.length ? c.leads.map(function (k) { return '<span class="schip lead" title="Lead (set in the assignment on the Timeline)">' + esc(name(k)) + '</span>'; }).join(' ') : '<span class="muted">none yet (tick “Leads this group” on the Timeline)</span>') + '</div>' +
+      '<table class="stc"><thead><tr><th class="s0">Waiter</th><th>ST #</th><th>Tables</th><th class="s1">Junior waiter</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
     $('#dayArea').classList.toggle('target-hint', picked().length > 0);
   }
   /* copy another duty's chart here (breakfast to lunch) */
@@ -4220,14 +4315,26 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (pos) list = list.filter(function (p) { return posOf(p) === pos; });
     if (ui.onlyFree) list = list.filter(function (p) { return !on[p.id]; });
     list.sort(function (a, b) { return (crewStatus(a).ok ? 0 : 1) - (crewStatus(b).ok ? 0 : 1) || a.name.localeCompare(b.name); });
-    $('#crewList').innerHTML = list.length ? list.map(function (p) {
+    var item = function (p) {
       var st = crewStatus(p);
       return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '') + (skillsOf(p).length ? '\nSkills: ' + skillsOf(p).join(', ') : '')) + '">' +
         '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 ? '<div class="pos">' + esc(p.position || '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
         (on[p.id] ? '<span class="tag ok">on</span>' : '') + (st.tag ? '<span class="tag ' + (st.ok ? 'warn' : 'bad') + '">' + esc(st.tag) + '</span>' : '') + '</div>';
-    }).join('') : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
+    };
+    /* on a station screen the list comes in two sections, waiters and junior waiters (then everyone else) */
+    var html = '';
+    if (ui.view !== 'timeline' && S.duties[ui.view]) {
+      [['waiter', ROLE_NAME.waiter], ['junior', ROLE_NAME.junior], ['', 'Other positions']].forEach(function (g) {
+        var ps = list.filter(function (p) { return M.roleOf(p.position) === g[0]; });
+        if (ps.length) html += '<div class="crewsec" data-sec="' + (g[0] || 'other') + '">' + g[1] + ' <span>' + ps.length + '</span></div>' + ps.map(item).join('');
+      });
+    } else html = list.map(item).join('');
+    $('#crewList').innerHTML = list.length ? html : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
     renderPickBar();
   }
+
+  var ROLE_NAME = { waiter: 'Waiters', junior: 'Junior waiters' };
+  function roleOfCrew(cid) { return S.crew[cid] ? M.roleOf(S.crew[cid].position) : ''; }
 
   /* the position filter above the crew list: every position on the crew, with how many hold it */
   var NOPOS = '~none';
@@ -4305,7 +4412,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       ids.forEach(function (cid) {
         var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === ui.view; });
         if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !M.hours(x, d.kind).length)) { skipped.push(cid); return; }
-        var sl = slots.shift(); if (!sl) { skipped.push(cid); return; }
+        /* a waiter to a left place, a junior waiter to a right one, when one is still open; else the next open place */
+        var want = { waiter: '0', junior: '1' }[roleOfCrew(cid)], at = want ? slots.findIndex(function (k) { return k.slice(-1) === want; }) : -1;
+        var sl = slots.splice(at >= 0 ? at : 0, 1)[0]; if (!sl) { skipped.push(cid); return; }
         if (!on) M.addAssign(S, ui.iso, cid, ui.view);
         var q = sl.split(':'); M.place(S, ui.iso, ui.view, q[0], +q[1], cid, true);
       });
@@ -5087,7 +5196,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             tmCell(d, kind, off) + '</div>';
         }
         return '<tr><td><span class="sw" style="background:' + COLORS[i % COLORS.length] + ';display:inline-block"></span></td><td><input type="text" data-dn="' + d.id + '" value="' + esc(d.name) + '"></td>' +
-          '<td><select data-ds="' + d.id + '">' + ['MDR', 'WFM'].map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
+          '<td><select data-ds="' + d.id + '">' + M.SHEETS.concat(M.SHEETS.indexOf(d.sheet) < 0 ? [d.sheet] : []).map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
           M.KINDS.map(function (k) { return '<td>' + times(k) + '</td>'; }).join('') +
           '<td><div class="tgts">' + M.KINDS.map(function (k) { return '<input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="' + k + '" value="' + ((d.target || {})[k] || '') + '" title="Target on ' + kindWord(k) + 's"' + (on[k] === false ? ' disabled' : '') + '>'; }).join('') + '</div></td>' +
           '<td><select data-dh="' + d.id + '"><option value="0"' + (!d.half ? ' selected' : '') + '>Either half</option><option value="1"' + (d.half === 1 ? ' selected' : '') + '>Left half</option><option value="2"' + (d.half === 2 ? ' selected' : '') + '>Right half</option></select></td>' +

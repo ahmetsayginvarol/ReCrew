@@ -96,12 +96,13 @@ test('Excel: the chart is in the left half as ST # | tables | names, CLOSED in g
   assert.ok(right.some(t => /^LUNCH MDR/.test(t)), right.join(' / '));
 });
 
-test('Crew Assigner skips the stationed chart as it does on board, and reads everything else', () => {
+test('Crew Assigner skips the page with the stationed chart (the other dining room), and reads the other pages', () => {
   const { S } = build();
   const res = P.parseWorkbook(XLSX, write(S));
   assert.ok(res.skippedServices && res.skippedServices.some(x => /^BREAKFAST MDR/.test(x.title) && x.stations), JSON.stringify(res.warnings));
   const read = res.entries.map(e => e.name).sort();
-  const want = S.days[ISO].assigns.filter(a => S.duties[a.duty].name !== 'BREAKFAST MDR').map(a => S.crew[a.crew].name).sort();
+  /* since Crew Assigner v3.7 the whole MDR page goes with its chart when other pages hold the rest */
+  const want = S.days[ISO].assigns.filter(a => S.duties[a.duty].sheet !== 'MDR').map(a => S.crew[a.crew].name).sort();
   assert.deepStrictEqual(read, want);
 });
 

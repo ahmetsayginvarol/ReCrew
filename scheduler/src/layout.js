@@ -1,4 +1,4 @@
-/* The printed schedule and its Excel twin, in the layout used on board: one page per sheet (MDR, WFM),
+/* The printed schedule and its Excel twin, in the layout used on board: one page per sheet (MDR, WFM, Others),
  * each printed as two halves side by side; groups under a header that carries the duty and its 24-hour
  * times; leads without numbers on top; numbered names below. Header wording is kept machine-readable
  * ("LUNCH W.F.M 09:30-11:00 & 11:30-16:00") so Crew Assigner's reader takes the file as it is.
@@ -34,7 +34,7 @@
       var hdr = dr.length ? dr : as[0].ranges;
       var leads = as.filter(function (a) { return a.lead; }), crew = as.filter(function (a) { return !a.lead; });
       crew.sort(function (x, y) { return (x.ranges[0] ? x.ranges[0][0] : 0) - (y.ranges[0] ? y.ranges[0][0] : 0) || S.crew[x.crew].name.localeCompare(S.crew[y.crew].name); });
-      var g = { duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
+      var g = { start: hdr.length ? hdr[0][0] : 1e9, order: d.order || 0, duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
         leads: leads.map(function (a) { var x = parts(S, a, hdr); return { text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }),
         rows: crew.map(function (a, i) { var x = parts(S, a, hdr); return { n: i + 1, text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }) };
       g.lines = 1 + g.leads.length + g.rows.length + 1;
@@ -59,13 +59,18 @@
       if (!bySheet[d.sheet]) { bySheet[d.sheet] = []; order.push(d.sheet); }
       bySheet[d.sheet].push(g);
     });
-    order.sort(function (a, b) { return (a === 'MDR' ? 0 : 1) - (b === 'MDR' ? 0 : 1) || a.localeCompare(b); });
+    var rank = function (sh) { var i = M.SHEETS.indexOf(sh); return i < 0 ? 99 : i; };
+    order.sort(function (a, b) { return rank(a) - rank(b) || a.localeCompare(b); });
     return order.map(function (sh) {
-      var gs = bySheet[sh], halves = split(gs);
+      var gs = bySheet[sh];
+      /* the W.F.M and Others pages run from the earliest duty to the latest; the MDR keeps the Templates order */
+      if (sh !== 'MDR') gs.sort(byStart);
+      var halves = split(gs);
       return { sheet: sh, title: (S.settings.sheets && S.settings.sheets[sh]) || sh, date: T.dateText(iso, true), kind: { port: 'PORT DAY', turn: 'TURNAROUND DAY' }[day.kind] || 'SEA DAY', port: day.port || '',
         halves: halves, lines: Math.max(lines(halves[0]), lines(halves[1])) };
     });
   }
+  function byStart(a, b) { return a.start - b.start || a.order - b.order; }
   function lines(gs) { return gs.reduce(function (s, g) { return s + g.lines; }, 0); }
   function split(gs) {
     var fixed = gs.some(function (g) { return g.half; }), chart = gs.some(function (g) { return g.chart; });
@@ -164,7 +169,7 @@
     return wb;
   }
 
-  var api = { sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
+  var api = { byStart: byStart, sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.layout = api; }
 })(typeof window !== 'undefined' ? window : this);

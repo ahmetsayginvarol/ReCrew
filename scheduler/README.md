@@ -1,6 +1,6 @@
 # ReCrew Scheduler
 
-ReCrew Scheduler builds the daily breakfast and lunch crew schedule: the main dining room (MDR) and the W.F.M / Horizon Court duties. It checks MLC rest rules on every change, prints a designed PDF for the notice board, and saves an Excel file that Crew Assigner reads as it is.
+ReCrew Scheduler builds the daily breakfast and lunch crew schedule: the main dining room (MDR), the W.F.M / Horizon Court duties, and other duties (Quarantine team, BellBox pantry, water station…). It checks MLC rest rules on every change, prints a designed PDF for the notice board, and saves an Excel file that Crew Assigner reads as it is.
 
 Dinner is not planned here; it has its own schedule. Its hours (16:40–23:00 by default, and movable per person and day on the board) still count in the rest checks.
 
@@ -34,7 +34,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   3. **Template hours:** for each duty and kind of day, the hours most people worked across the files. Where they differ from Templates, you see the evidence ("17 of 54 places on 2 days; also 05:30-11:30 ×37") and choose: update the template, or keep ours, in which case those people keep the hours they worked as their own hours. A heading with only a start ("REPORT @ 10:00") is shown as 4 hours to check. People's own hours (the Dine Line) count too.
   4. **Names:** once for all the files. Names that match the master list exactly, or a spelling you confirmed before, go straight in. The rest are shown with suggestions (typos, missing middle names). Confirmed spellings are kept.
 - **Kinds of day:** sea day, port day and **turnaround day** (guests leave and new ones board). The day's pill shows it (brown for turnaround); Excel and the PDF print TURNAROUND DAY. Crew Assigner reads a turnaround day as a port day.
-- **Templates:** duties with their times on sea, port and turnaround days, headcount targets for each, sheet (MDR / WFM) and print half.
+- **Templates:** duties with their times on sea, port and turnaround days, headcount targets for each, page (MDR / WFM / Others) and print half. Others is for whatever is not W.F.M related; saves from before moved their non-W.F.M duties there once (change it back with the select).
   - **Hours take digits only** and are corrected as you type: 0630, 630 or 6 → 06:30 / 06:00, 1100 or 11 → 11:00, 130 → 13:30 (no duty starts before 05:00). Letters and signs don't go in; four digits move on to the next field; a click selects the field so typing replaces it. "+ part" adds a second (or third) part, × removes one. Nothing wrong is saved: a time that can't be (2575), an end before its start, or overlapping parts are shown in red with the reason. A part half typed waits until both ends are in.
   - Each kind of day has an **Active** tick: a duty runs only on the kinds of day it is ticked for, e.g. Water Station on port days only, Wheelchair Assistance on turnaround days only. Unticked, its times are kept but greyed out, and it is left off those days: not on the timeline, not in "add a duty", and not carried over when a day is made from another day's team (not even people with their own hours on it).
   - Turnaround days start with the port day's times (older data too). Headers written "(SEA DAY …) (PORT DAY …)" give turnaround days the port hours; "(TURNAROUND DAY …)" gives them their own.
@@ -60,7 +60,9 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - **Work & hours:** hours in the last 7 and 30 days, days worked since sign-on, days off; a bar chart of the hours of each of the 28 days up to the day on the board (dinner included; hover a day for its figure); the duties done and how often; and every planned day with its duties, hours, stations and dinner. A day there opens that day.
 - **Two places in a day** (right-click a person on the timeline, a bar, or a name on the station chart): "Add second duty" lists the duties of the day not yet theirs, the other location (MDR or W.F.M) first, each with its hours and an "overlaps" mark. A duty that overlaps opens the times to trim. The same menu edits the duty that was clicked, takes the person off it, or opens Day details, which also has an "Add a duty" list for touch screens.
 - **Switch team** (button above the timeline): pick two shifts, e.g. BREAKFAST MDR OPENING and BREAKFAST MDR. Everyone on the first goes to the second and the other way round. They take the new shift's hours (personal hours are reset, and the message names whose), and keep their lead mark and note. Someone on both stays on both. When both shifts have a station chart, the charts go with their teams. Undo puts it back.
-- **MDR stations:** the breakfast and lunch station charts, in the layout used on board: ST # | tables | two names, CLOSED in grey.
+- **MDR stations:** the breakfast and lunch station charts, with the station in the middle: Waiter | ST # | tables | Junior waiter, CLOSED in grey. Leads are listed above the chart.
+  - The crew list on a station screen comes in sections: Waiters, Junior waiters, then Other positions. The position is read as the crew list writes it (WTR / JWTR, Waiter / Jr. Waiter / Asst. Waiter).
+  - The lists in the places offer the waiters first on the left, the junior waiters first on the right. Picked crew put on the chart go to their own side: waiters on the left, junior waiters on the right.
   - Templates → "MDR stations": the list of stations and their tables, with colours (blue, yellow …), and rows like PASTRY, TOAST, STBY / SET-UP and HOST. Templates → duties: tick "Stations" for the duties that have the chart (BREAKFAST MDR and LUNCH MDR to start with). Lunch has its chart on the days LUNCH MDR runs, that is, on the days it has times in Templates or people on it.
   - On the board, switch **Timeline | Stations**. Only the crew on that duty are offered. Drag a name onto a place, tap a name and then a place, or pick from the list in each place. Picking someone already placed moves them, and whoever was there takes their old place. "Also here" gives a second place (e.g. a station, then pastry).
   - A name dragged from the crew list joins the duty and gets the place in one step.
@@ -77,13 +79,13 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - Availability: before sign-on, after sign-off, day off, left the list, two places at once (dinner included).
   - "Signs off this week" is a note, not an error.
   - Every check has a **Show me** link.
-- **Print** makes a PDF (A4 landscape, one page per sheet when it fits) and opens it in a new tab, where Edge prints it or saves it. ☰ → **Save the schedule as PDF** downloads it.
+- **Print** makes a PDF (A4 landscape, one page per sheet when it fits: MDR, W.F.M, Others; the W.F.M and Others pages run from the earliest duty to the latest) and opens it in a new tab, where Edge prints it or saves it. ☰ → **Save the schedule as PDF** downloads it.
   - Each duty is a card: its colour, name, number of people and hours on top; leads with a LEAD tag; then numbered names, with personal hours or a note in grey at the right.
-  - The station chart is a table: ST, tables, two names; closed stations greyed out; station colours kept.
+  - The station chart is a table with the station in the middle: waiter | ST | tables | junior waiter; closed stations greyed out; station colours kept.
   - Cards flow down the columns; a long one continues in the next column with its header repeated.
   - The letters are made as big as fit the page (15 pt at most) without cutting a name short; the station chart and the other duties each get their own size.
   - Made with jsPDF and the Inter font (SIL Open Font License, `scheduler/fonts/`), both inside the one file.
-- **Excel** in the on-board layout, for Crew Assigner.
+- **Excel** in the on-board layout, for Crew Assigner (the station chart keeps the file's own format: ST # | tables | waiter | junior waiter; an Others sheet joins MDR and WFM).
   - Headers are written as `LUNCH W.F.M 09:30-11:00 & 11:30-16:00`.
   - Leads are dark rows above their group.
   - Personal hours and notes go in brackets after the name.
