@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.8.1';
+  var KEY = 'crewAssigner.v1', VERSION = '3.9';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -154,7 +154,16 @@
   var sessCache = {};
   /* ---- who is on the floor when: each person's hours, from their own hours or their group header */
   var SVC_WIN = { breakfast: [5 * 60, 11 * 60 + 30], lunch: [10 * 60 + 30, 17 * 60] };
-  function hoursText(e) { var b = BM[e.blockKey]; return dayText(e.hours || (b ? [b.title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ') : ''), S.meta && S.meta.dayKind); }
+  /* their own hours, else their group heading's; a nearby heading only counts when their own has no time range
+     ("LUNCH W.F.M 9:30 - 11:00 & 11:30 - 16:00" keeps its break even with "LUNCH W.F.M 11:00 - 16:00" beside it) */
+  var OWN_RANGE = /\d{1,2}\s*[:.]\s*\d{2}\s*(?:am|pm)?\s*(?:-|–|till|to|until)\s*\d{1,2}\s*[:.]?\s*\d{0,2}/i;
+  function hoursText(e) {
+    var b = BM[e.blockKey], dk = S.meta && S.meta.dayKind;
+    if (e.hours) return dayText(e.hours, dk);
+    if (!b) return '';
+    if (OWN_RANGE.test(normTimes(dayText(b.title, dk)))) return dayText(b.title, dk);
+    return dayText([b.title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' '), dk);
+  }
   /* [[from, to], …] in minutes for this service; a header with only a check-in time ("06:30 AM") runs to the end of the service */
   function rangesOf(e, k, raw) {
     var w = SVC_WIN[k || S.ui.session], t = normTimes(hoursText(e)), out = [], m, any = false;
@@ -530,7 +539,9 @@
     var html = drillBanner() + '<div id="dbNote"></div><div class="board-h"><h2>' + esc(svcLabel()) + (DRILL ? ' · drill' : '') + ' stations</h2>' +
       (S.entries.length && !DRILL ? '<button class="btn sm drillbtn' + (dr ? ' has' : '') + '" data-act="drill" title="' + (dr ? 'Open the drill board (' + esc(dr.time) + ')' : 'Load the drill exemption list and assign the crew who stay at work') + '">🚨 Drill' + (dr ? ' ' + esc(dr.time) : '') + '</button>' : '') +
       (S.entries.length && !DRILL ? (function () { var d = smartData(S.ui.session).days, ok = d >= SMART_MIN_DAYS; return '<button class="btn sm smartbtn' + (ok ? '' : ' wait') + '" data-act="smart" title="' + (ok ? 'Suggest stations for the crew not placed yet, from their work history' : 'Learns from your history: needs ' + SMART_MIN_DAYS + ' earlier ' + svcs(S.ui.session, 2) + ', ' + d + ' so far') + '">✨ Smart assign' + (ok ? '' : ' · ' + d + '/' + SMART_MIN_DAYS) + '</button>'; })() : '') +
+      (S.entries.length ? '<button class="btn sm tlbtn' + (S.ui.tl ? ' on' : '') + '" data-act="tl" title="Show who is on the floor at a chosen time">⏱ Timeline</button>' : '') +
       '<div class="vseg" role="group" aria-label="View"><button data-act="view" data-v="cards" class="' + (view === 'cards' ? 'on' : '') + '">Cards</button><button data-act="view" data-v="map" class="' + (view === 'map' ? 'on' : '') + '">Map</button></div><div id="fitHint" class="fit-hint"></div><div class="prog"><span><b>' + placed + '</b> placed · <b>' + (ents.length - placed) + '</b> left' + (startedGroups() ? ' in the groups you started' : '') + '</span><div class="bar"><i style="width:' + pct + '%"></i></div></div></div>';
+    if (S.ui.tl && S.entries.length) html += tlBarHTML();
     if (S.placeholder) html += '<div class="note"><span>These are <b>placeholder stations</b>. Replace them with your own list (and map sections) when you are ready.</span><button class="link" data-act="stations">Edit stations</button></div>';
     var own = S.entries.length && !placed && !DRILL && S.offerOwn && S.meta && S.offerOwn === S.meta.dateText ? ownDays() : [];
     var prev = S.entries.length && !placed && !own.length && !DRILL ? lastDay() : null;
@@ -546,7 +557,7 @@
       html += '</div></div>';
     });
     $('#board').innerHTML = html + '<div class="wm">' + esc(CREDIT) + ' · v' + VERSION + '</div>';
-    markSearch();
+    markSearch(); applyTL();
     fitFromSelection(); if (typeof DB !== 'undefined') renderDb();
   }
   function cardHTML(s, ents, multi) {
@@ -660,6 +671,57 @@
     document.addEventListener('mousemove', hovAt, { passive: true });
     ['mousedown', 'dragstart', 'scroll', 'wheel', 'keydown', 'contextmenu'].forEach(function (t) { document.addEventListener(t, hideHover, true); });
     document.addEventListener('mouseleave', hideHover);
+  }
+
+  /* ---- timeline: who is on the floor at the time on the slider */
+  var TL_WIN = { breakfast: [5 * 60, 11 * 60 + 30], lunch: [11 * 60 + 30, 16 * 60] }, tlT = null, tlSv = null;
+  function tlWin() { return TL_WIN[S.ui.session] || TL_WIN.breakfast; }
+  function tlNow() {
+    var w = tlWin(), d = new Date(), m = d.getHours() * 60 + d.getMinutes();
+    return m >= w[0] && m <= w[1] ? Math.floor(m / 15) * 15 : w[0];
+  }
+  function tlTime() { if (tlT == null || tlSv !== S.ui.session) { tlT = tlNow(); tlSv = S.ui.session; } return tlT; }
+  function tlBarHTML() {
+    var w = tlWin(), t = tlTime(), ticks = '';
+    for (var h = Math.ceil(w[0] / 60) * 60; h <= w[1]; h += 60) ticks += '<span style="left:' + ((h - w[0]) / (w[1] - w[0]) * 100) + '%">' + fmtMin(h) + '</span>';
+    return '<div class="tlbar"><div class="tl-top"><b id="tlTime">' + fmtMin(t) + '</b><span id="tlSum"></span><button class="btn sm tlnow" data-act="tlnow">Now</button></div>' +
+      '<div class="tl-track"><input type="range" id="tlR" min="' + w[0] + '" max="' + w[1] + '" step="15" value="' + t + '" aria-label="Time on the floor"><div class="tl-ticks">' + ticks + '</div></div></div>';
+  }
+  /* on duty at minute t: true, false, or null when their hours are not known */
+  function onAt(e, t) {
+    var rs = rangesOf(e, null, true); if (!rs.length) return null;
+    return rs.some(function (r) { return r[0] <= t && t < r[1]; });
+  }
+  function tlWhy(e, t) {
+    var rs = rangesOf(e, null, true); if (!rs.length) return '';
+    var next = rs.filter(function (r) { return r[0] > t; }).map(function (r) { return r[0]; });
+    if (next.length) { var n = Math.min.apply(null, next); return (rs.some(function (r) { return r[1] <= t; }) ? 'back ' : 'from ') + fmtMin(n); }
+    return 'off ' + fmtMin(Math.max.apply(null, rs.map(function (r) { return r[1]; })));
+  }
+  function applyTL() {
+    var board = $('#board'); if (!board) return;
+    board.classList.toggle('tl', !!S.ui.tl);
+    if (!S.ui.tl) { $$('#board .tlc').forEach(function (x) { x.remove(); }); return; }
+    var t = tlTime(), em = {}; S.entries.forEach(function (e) { em[e.id] = e; });
+    $$('#board .chip[data-id]').forEach(function (c) {
+      var e = em[c.getAttribute('data-id')], on = e ? onAt(e, t) : null;
+      c.classList.toggle('tl-off', on === false); c.classList.toggle('tl-unk', on === null);
+      if (on === false) c.setAttribute('data-tl', tlWhy(e, t)); else c.removeAttribute('data-tl');
+    });
+    var crew = {}, short = 0;
+    $$('#board .st[data-st]').forEach(function (box) {
+      var sid = box.getAttribute('data-st'), s = SM[sid]; if (!s) return;
+      var who = {}; S.entries.forEach(function (e) { if (S.assign[e.id] === sid && onAt(e, t) !== false) { who[pkey(e.name)] = 1; crew[pkey(e.name)] = 1; } });
+      var n = Object.keys(who).length, need = s.cap || (s.req ? 1 : 0), isShort = need && n < need;
+      if (isShort) short++;
+      box.classList.toggle('tl-short', !!isShort); box.classList.toggle('tl-empty', !n);
+      var h = $('.st-h', box), tag = $('.tlc', box);
+      if (!tag && h) { tag = document.createElement('span'); tag.className = 'tlc'; h.appendChild(tag); }
+      if (tag) tag.textContent = n + (need ? '/' + need : '') + ' now';
+    });
+    var n = Object.keys(crew).length;
+    if ($('#tlTime')) $('#tlTime').textContent = fmtMin(t);
+    if ($('#tlSum')) $('#tlSum').innerHTML = '<b>' + n + '</b> crew on the floor' + (short ? ' · <span class="tl-warn">' + short + ' station' + (short > 1 ? 's' : '') + ' short</span>' : '');
   }
 
   /* search: placed crew who match blink on the stations */
@@ -2220,6 +2282,8 @@
       else if (act === 'drdel') { var dk = drillOf(); if (dk && window.confirm('Cancel the ' + dk.time + ' drill for ' + svcLabel().toLowerCase() + '?\n\nIts list and drill assignments are deleted. Your regular board stays as it is.')) { leaveDrill(true); delete S.drills[drillKey()]; if ($('#dlgDrill').open) $('#dlgDrill').close(); save(); renderAll(); toast('Drill cancelled.'); } }
       else if (act === 'drfile') { $('#drFile').click(); }
       else if (DRILL && /^(repeatlast|days|smart)$/.test(act)) { toast('Not on the drill board. Go back to the regular board first.'); }
+      else if (act === 'tl') { S.ui.tl = !S.ui.tl; if (S.ui.tl) tlT = null; save(); renderBoard(); }
+      else if (act === 'tlnow') { tlT = tlNow(); tlSv = S.ui.session; if ($('#tlR')) $('#tlR').value = tlT; applyTL(); }
       else if (act === 'findchip') { findChip(actEl.getAttribute('data-id')); }
       else if (act === 'smart') { $('#expMenu').classList.remove('open'); openSmart(); }
       else if (act === 'rvgo') { applyReview(); }
@@ -2323,6 +2387,7 @@
   $('#drFile').addEventListener('change', function () { var f = this.files[0]; this.value = ''; if (f) loadExempt(f); });
   $('#drBody').addEventListener('change', function (ev) { var c = ev.target.closest('[data-drk]'); if (c) drillTick(c.getAttribute('data-drk'), c.checked); });
   $('#drTime').addEventListener('change', function () { if (drillDraft) { drillDraft.time = this.value || '09:30'; drillPick(drillDraft); renderDrill(); } });
+  document.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'tlR') { tlT = +ev.target.value; tlSv = S.ui.session; applyTL(); } });
   $('#rvDay').addEventListener('change', function () { openRepeat(otherDays()[+this.value]); });
   $('#rvBody').addEventListener('change', countReview);
   $('#rvSmart').addEventListener('change', countReview);
@@ -2364,5 +2429,5 @@
   /* a new working session (app opened again after a few hours): ask which service */
   if (S.entries.length && (!S.ui.askedAt || Date.now() - S.ui.askedAt > 3 * 3600 * 1000)) askSession();
   window.__sync = function () { return SYNC; };
-  window.__crew = { pkey: function (n) { return pkey(n); }, pick: function (words) { var k = S.blocks.filter(function (b) { return words.some(function (w) { return b.title.indexOf(w) >= 0; }); }).map(function (b) { return b.key; }); S.ui.sel = k.length ? k : null; selected.clear(); save(); renderAll(); return k.length; }, get state() { return S; }, handleFile: handleFile, sheet: function (o) { $('#printSheet').innerHTML = buildCrewSheet(Object.assign(printDefaults(), o || {})); fitPages(); } };
+  window.__crew = { pkey: function (n) { return pkey(n); }, ranges: function (e) { return rangesOf(e, null, true); }, pick: function (words) { var k = S.blocks.filter(function (b) { return words.some(function (w) { return b.title.indexOf(w) >= 0; }); }).map(function (b) { return b.key; }); S.ui.sel = k.length ? k : null; selected.clear(); save(); renderAll(); return k.length; }, get state() { return S; }, handleFile: handleFile, sheet: function (o) { $('#printSheet').innerHTML = buildCrewSheet(Object.assign(printDefaults(), o || {})); fitPages(); } };
 })();
