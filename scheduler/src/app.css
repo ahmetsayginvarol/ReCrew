@@ -339,3 +339,15 @@ table.stc td.sl.s0 select{text-align:right;text-align-last:right}
 /* the crew list's sections on a station screen */
 .crewsec{position:sticky;top:0;z-index:1;background:#eef2f5;border-bottom:1px solid var(--line);padding:5px 10px;font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:#334155}
 .crewsec span{font-weight:600;color:var(--muted);margin-left:4px}
+
+/* duty lines: a click jumps to the duty's people, who flash; an unmanned duty opens its card */
+.dline{cursor:pointer}.dline:hover .dn{background:var(--soft)}
+@keyframes flashrow{0%,40%{background:#fff3c4;box-shadow:inset 3px 0 0 #e0a400}100%{background:transparent;box-shadow:none}}
+.flash{animation:flashrow 2.2s ease-out}
+.ctx.dcard{width:330px;padding:6px 4px}
+.ctx.dcard .cx-h b{display:flex;align-items:center;gap:7px;font-size:14px}
+.ctx .sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
+.ctx .cx-row{display:grid;grid-template-columns:86px 1fr auto;gap:8px;padding:3px 10px;align-items:baseline}
+.ctx .cx-row>span:first-child{color:var(--muted)}
+.ctx .cx-row b.bad{color:var(--bad)}
+.ctx .cx-tip{padding:8px 10px 2px !important}

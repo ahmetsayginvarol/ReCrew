@@ -764,6 +764,34 @@ test('panels: drag the dividers to resize the crew list and the checks; kept aft
   assert.strictEqual(await w('#side'), side0); assert.strictEqual(await w('#issues'), iss0);
 });
 
+test('board: a duty line jumps to its people on the timeline, or shows its card when nobody is on it', async () => {
+  await page.click('[data-tab="board"]');
+  await page.fill('#dayPick', '2026-12-06'); await page.dispatchEvent('#dayPick', 'change');
+  await page.waitForSelector('#dutyBar .dline');
+  const lines = await page.locator('#dutyBar .dline').evaluateAll(els => els.map(e => ({ id: e.dataset.duty, n: +e.querySelector('.tag').textContent.split('/')[0] })));
+  const manned = lines.filter(l => l.n > 0).pop(), empty = lines.find(l => l.n === 0);
+  assert.ok(manned && empty, JSON.stringify(lines));
+  await page.evaluate(() => document.querySelector('#centre').scrollTo(0, 0));
+  await page.click('#dutyBar .dline[data-duty="' + manned.id + '"] .dn');
+  await page.waitForSelector('#gantt .gsec.flash');
+  await page.waitForTimeout(700);
+  /* scrolled down to its group, which is in view */
+  const pos = await page.evaluate(id => { const c = document.querySelector('#centre'), r = c.getBoundingClientRect(), s = document.querySelector('#gantt .gsec[data-duty="' + id + '"]').getBoundingClientRect(); return { top: s.top - r.top, h: r.height, st: c.scrollTop }; }, manned.id);
+  assert.ok(pos.st > 0 && pos.top >= 0 && pos.top < pos.h - 40, JSON.stringify(pos));
+  assert.ok(await page.locator('#gantt .grow.flash').count() >= manned.n, 'its people flash');
+  assert.ok(await page.locator('#ctx:not([hidden])').count() === 0, 'no card for a manned duty');
+  await page.screenshot({ path: path.join(SHOTS, 'duty-jump.png') });
+  /* nobody on it: the card */
+  await page.click('#dutyBar .dline[data-duty="' + empty.id + '"] .dn');
+  await page.waitForSelector('#ctx.dcard:not([hidden])');
+  const card = await page.innerText('#ctx');
+  for (const w of ['Nobody yet', 'Sea day', 'Port day', 'Turnaround', 'Edit in Templates']) assert.ok(card.includes(w), w + ' in ' + card);
+  await page.screenshot({ path: path.join(SHOTS, 'duty-card.png') });
+  await page.click('#ctx [data-cx="tpl"]');
+  assert.strictEqual(await page.locator('.page.on [data-dn="' + empty.id + '"]').count(), 1, 'Templates open');
+  await page.click('[data-tab="board"]');
+});
+
 test('rules: a board ending at 00:00 runs to midnight; an end before the start is refused', async () => {
   await page.click('[data-tab="rules"]');
   await page.fill('#bTo', '00:00'); await page.dispatchEvent('#bTo', 'change');

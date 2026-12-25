@@ -479,7 +479,7 @@
         if (s.target && s.n < s.target) shorts += '<rect x="' + x0 + '" y="0" width="' + step + '" height="' + H + '" fill="rgba(180,35,24,.15)"><title>' + T.fmt(s.t) + ': ' + s.n + ' of ' + s.target + '</title></rect>';
       });
       var hours = M.hours(x, d.kind).map(function (r) { return '<rect x="' + (r[0] - v.from) + '" y="0" width="' + (r[1] - r[0]) + '" height="' + H + '" fill="' + color(x.id) + '" opacity=".08"/>'; }).join('');
-      html += '<div class="dline" data-drop="1" data-duty="' + x.id + '"><div class="dn" title="' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '"><span class="sw" style="background:' + color(x.id) + '"></span><span class="t">' + esc(x.name) + '</span><span class="tag">' + n + (tgt ? '/' + tgt : '') + '</span></div>' +
+      html += '<div class="dline" data-drop="1" data-duty="' + x.id + '"><div class="dn" title="' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind)) + (n ? ' · click to see them on the timeline' : ' · click for details')) + '"><span class="sw" style="background:' + color(x.id) + '"></span><span class="t">' + esc(x.name) + '</span><span class="tag">' + n + (tgt ? '/' + tgt : '') + '</span></div>' +
         '<svg class="curve" viewBox="0 0 ' + w + ' ' + H + '" preserveAspectRatio="none" aria-label="' + esc(x.name) + ' headcount">' + hours + shorts +
         (tl ? '<path d="' + tl + '" stroke="#b42318" stroke-width="1.5" stroke-dasharray="4 3" fill="none" vector-effect="non-scaling-stroke"/>' : '') +
         '<path d="' + line + '" stroke="' + color(x.id) + '" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg></div>';
@@ -625,6 +625,7 @@
     });
     return hit;
   }
+  var ctxAt = 0;   /* when a card opened: the scroll that brought it into view does not close it */
   function closeCtx() { var m = $('#ctx'); if (m) m.hidden = true; }
   function openCtx(cid, aid, x, y) {
     var d = day(); if (!d || !S.crew[cid]) return;
@@ -647,11 +648,49 @@
       (a ? '<button type="button" data-cx="off" data-aid="' + a.id + '" class="danger">Take off ' + esc(ax ? ax.name : 'this duty') + '</button>' : '');
     var m = $('#ctx');
     if (!m) { m = document.createElement('div'); m.id = 'ctx'; m.className = 'ctx'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
-    m.innerHTML = h; m.hidden = false;
+    m.innerHTML = h; m.hidden = false; m.className = 'ctx'; m.removeAttribute('data-card');
     var w = m.offsetWidth, hh = m.offsetHeight;
     m.style.left = Math.max(4, Math.min(x, innerWidth - w - 6)) + 'px';
     m.style.top = Math.max(4, Math.min(y, innerHeight - hh - 6)) + 'px';
     var f = m.querySelector('button'); if (f) f.focus();
+  }
+  /* a duty line clicked: when manned, the timeline scrolls to its people and they flash; otherwise its card */
+  function dutyClick(did, e) {
+    var d = day(), mine = d.assigns.filter(function (a) { return a.duty === did; });
+    if (!mine.length) { var r = e.target.closest('.dline').getBoundingClientRect(); return openDutyCard(did, e.clientX || r.left + 40, r.bottom + 4); }
+    closeCtx();
+    var g = $('#gantt'), sec = g.querySelector('.gsec[data-duty="' + did + '"]');
+    var bars = mine.map(function (a) { return g.querySelector('.bar[data-a="' + a.id + '"]'); }).filter(Boolean);
+    var to = sec || (bars[0] && bars[0].closest('.grow'));
+    if (!to) return;
+    var c = $('#centre'), ax = c.querySelector('.gaxis'), off = (ax ? ax.offsetHeight : 0) + 6;
+    var y = to.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop - off;
+    c.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    var flash = (sec ? [sec] : []).concat(bars.map(function (b) { return b.closest('.grow'); }));
+    flash.forEach(function (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); });
+    setTimeout(function () { flash.forEach(function (el) { el.classList.remove('flash'); }); }, 2200);
+  }
+  function openDutyCard(did, x, y) {
+    var d = day(), du = S.duties[did]; if (!du) return;
+    var hrs = M.hours(du, d.kind), tgt = du.target[d.kind] || 0;
+    var kinds = [['sea', 'Sea day'], ['port', 'Port day'], ['turn', 'Turnaround']].map(function (k) {
+      var h = M.hours(du, k[0]);
+      return '<div class="cx-row"><span>' + k[1] + '</span><b>' + (h.length ? esc(T.rangesText(h)) : '<span class="muted">not active</span>') + '</b>' + (h.length && du.target[k[0]] ? '<span class="muted">' + du.target[k[0]] + ' needed</span>' : '') + '</div>';
+    }).join('');
+    var sheet = (S.settings.sheets && S.settings.sheets[du.sheet]) || du.sheet;
+    var h = '<div class="cx-h"><b><span class="sw" style="background:' + color(did) + '"></span>' + esc(du.name) + '</b><small>' + esc(sheet) + (du.stations ? ' · station chart' : '') + '</small></div>' +
+      '<div class="cx-t">Today</div><div class="cx-row"><span>Hours</span><b>' + (hrs.length ? esc(T.rangesText(hrs)) : 'not active today') + '</b></div>' +
+      '<div class="cx-row"><span>Manning</span><b class="' + (tgt ? 'bad' : '') + '">Nobody yet' + (tgt ? ' · 0 of ' + tgt + ' needed' : '') + '</b></div>' +
+      '<div class="cx-t">Template</div>' + kinds +
+      '<small class="cx-tip">To man it, pick crew on the left (or tick several), then click this duty, or drag a name onto it.</small><hr>' +
+      '<button type="button" data-cx="tpl" data-did="' + did + '">Edit in Templates…</button>';
+    var m = $('#ctx');
+    if (!m) { m = document.createElement('div'); m.id = 'ctx'; m.className = 'ctx'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
+    m.innerHTML = h; m.hidden = false; m.setAttribute('data-card', ''); ctxAt = Date.now();
+    m.className = 'ctx dcard';
+    var w = m.offsetWidth, hh = m.offsetHeight;
+    m.style.left = Math.max(4, Math.min(x, innerWidth - w - 6)) + 'px';
+    m.style.top = Math.max(4, Math.min(y, innerHeight - hh - 6)) + 'px';
   }
   /* a second duty with its own hours; when they overlap the first, the times open to trim */
   function addSecond(cid, dutyId) {
@@ -662,6 +701,7 @@
   }
   function onCtxClick(t) {
     var k = t.getAttribute('data-cx'); closeCtx();
+    if (k === 'tpl') { ui.tab = 'templates'; render(); var dn = document.querySelector('.page.on [data-dn="' + t.getAttribute('data-did') + '"]'), row = dn && dn.closest('tr'); if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); setTimeout(function () { row.classList.remove('flash'); }, 2200); } return; }
     if (k === 'add') return addSecond(t.getAttribute('data-cid'), t.getAttribute('data-did'));
     if (k === 'edit') return openAssign(t.getAttribute('data-aid'));
     if (k === 'crewday') return openCard(t.getAttribute('data-cid'), 'day');
@@ -1530,7 +1570,12 @@
       if (picked().length === 1 && !several) toast('Now tap ' + (ui.view === 'timeline' ? 'a duty' : 'a place') + ' for ' + name(picked()[0]) + '. Ctrl+click to pick several.', 2200);
       return;
     }
-    if (t.hasAttribute('data-duty')) { if (picked().length) assignPicked(t.getAttribute('data-duty')); return; }
+    if (t.hasAttribute('data-duty')) {
+      if (picked().length) assignPicked(t.getAttribute('data-duty'));
+      /* nobody picked: a duty line jumps to its people on the timeline, or shows its card when nobody is on it */
+      else if (t.classList.contains('dline')) dutyClick(t.getAttribute('data-duty'), e);
+      return;
+    }
     if (t.hasAttribute('data-schip')) {
       var k = t.getAttribute('data-schip');
       if (e.ctrlKey || e.metaKey || e.shiftKey || ui.multi) togglePick(k, e.shiftKey, $$('#stations [data-schip]').map(function (r) { return r.getAttribute('data-schip'); }));
@@ -1666,7 +1711,7 @@
       document.addEventListener('click', function (e) { var c = e.target.closest('[data-cx]'); if (c) return onCtxClick(c); if (!e.target.closest('#ctx')) closeCtx(); onClick(e); });
       document.addEventListener('contextmenu', onContext);
       document.addEventListener('dblclick', function (e) { var c = e.target.closest('#crewList .crew[data-crew]'); if (c) { clearPicks(); openCard(c.getAttribute('data-crew'), day() ? 'day' : 'profile'); } });
-      window.addEventListener('scroll', closeCtx, true); window.addEventListener('resize', closeCtx);
+      window.addEventListener('scroll', function () { if (Date.now() - ctxAt > 400) closeCtx(); }, true); window.addEventListener('resize', closeCtx);
       document.addEventListener('change', onChange);
       document.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('tm')) return tmInput(e.target); onInput(e); });
       /* a click into a time field selects it all, so what is typed replaces it */
