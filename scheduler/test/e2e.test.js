@@ -241,6 +241,13 @@ test('station screen: waiter | station | junior waiter; the crew list in section
   S = await state();
   const bd = Object.values(S.duties).find(d => d.stations).id;
   assert.deepStrictEqual(S.days['2026-12-06'].stations[bd][st.id].crew, [w, jw]);
+  /* the lists: waiters only on the left, junior waiters only on the right */
+  const listed = async (i) => page.locator('#stations select[data-slot$=":' + i + '"]').evaluateAll(els => {
+    const out = new Set(); els.forEach(el => [...el.options].forEach(o => { if (o.value && !o.selected) out.add(o.value.replace(/^\+/, '')); })); return [...out]; });
+  const left = await listed(0), right = await listed(1);
+  assert.ok(left.length && right.length, 'something to pick on each side');
+  assert.ok(left.every(c => role(S.crew[c].position) === 'waiter'), 'left: waiters only ' + left.map(c => S.crew[c].position).join(','));
+  assert.ok(right.every(c => role(S.crew[c].position) === 'junior'), 'right: junior waiters only ' + right.map(c => S.crew[c].position).join(','));
   await page.screenshot({ path: path.join(SHOTS, 'stations-sides.png') });
   /* Templates: a duty can go on the MDR, W.F.M or Others page */
   await page.click('[data-tab="templates"]');

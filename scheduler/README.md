@@ -64,7 +64,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
 - **Switch team** (button above the timeline): pick two shifts, e.g. BREAKFAST MDR OPENING and BREAKFAST MDR. Everyone on the first goes to the second and the other way round. They take the new shift's hours (personal hours are reset, and the message names whose), and keep their lead mark and note. Someone on both stays on both. When both shifts have a station chart, the charts go with their teams. Undo puts it back.
 - **MDR stations:** the breakfast and lunch station charts, with the station in the middle: Waiter | ST # | tables | Junior waiter, CLOSED in grey. Leads are listed above the chart.
   - The crew list on a station screen comes in sections: Waiters, Junior waiters, then Other positions. The position is read as the crew list writes it (WTR / JWTR, Waiter / Jr. Waiter / Asst. Waiter).
-  - The lists in the places offer the waiters first on the left, the junior waiters first on the right. Picked crew put on the chart go to their own side: waiters on the left, junior waiters on the right.
+  - The lists in the places offer waiters only on the left and junior waiters only on the right (everyone, if nobody on the chart has a waiter or junior waiter position). Picked crew put on the chart go to their own side: waiters on the left, junior waiters on the right.
   - Templates → "MDR stations": the list of stations and their tables, with colours (blue, yellow …), and rows like PASTRY, TOAST, STBY / SET-UP and HOST. Templates → duties: tick "Stations" for the duties that have the chart (BREAKFAST MDR and LUNCH MDR to start with). Lunch has its chart on the days LUNCH MDR runs, that is, on the days it has times in Templates or people on it.
   - On the board, switch **Timeline | Stations**. Only the crew on that duty are offered. Drag a name onto a place, tap a name and then a place, or pick from the list in each place. Picking someone already placed moves them, and whoever was there takes their old place. "Also here" gives a second place (e.g. a station, then pastry).
   - A name dragged from the crew list joins the duty and gets the place in one step.
@@ -83,7 +83,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - Every check has a **Show me** link.
 - **Print** makes a PDF (A4 landscape, one page per sheet when it fits: MDR, W.F.M, Others; the W.F.M and Others pages run from the earliest duty to the latest) and opens it in a new tab, where Edge prints it or saves it. ☰ → **Save the schedule as PDF** downloads it.
   - Each duty is a card: its colour, name, number of people and hours on top; leads with a LEAD tag; then numbered names, with personal hours or a note in grey at the right.
-  - The station chart is a table with the station in the middle: waiter | ST | tables | junior waiter; closed stations greyed out; station colours kept.
+  - The station chart is a table: ST | waiter | tables | junior waiter; closed stations greyed out; station colours kept. Posts without tables (PASTRY, STBY / SET-UP…) are named in the tables column. Crew on the duty without a station yet are not printed (nor counted in its header).
   - Cards flow down the columns; a long one continues in the next column with its header repeated.
   - The letters are made as big as fit the page (15 pt at most) without cutting a name short; the station chart and the other duties each get their own size.
   - Made with jsPDF and the Inter font (SIL Open Font License, `scheduler/fonts/`), both inside the one file.

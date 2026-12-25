@@ -3053,7 +3053,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (g.chart) {
         if (g.leadParts.length) b.rows.push({ type: 'leads', people: g.leadParts });
         b.rows.push({ type: 'sthead' });
-        g.stations.forEach(function (x) { b.rows.push({ type: 'st', label: x.label, tables: x.tables, tint: x.tint, closed: x.closed, people: x.parts, free: x.free }); });
+        /* crew without a station yet are not printed: the printout shows the chart as placed */
+        g.stations.forEach(function (x) {
+          if (x.free) { b.count -= x.parts.filter(Boolean).length; return; }
+          b.rows.push({ type: 'st', label: x.label, tables: x.tables, tint: x.tint, closed: x.closed, people: x.parts });
+        });
       } else {
         g.leads.forEach(function (x) { b.rows.push({ type: 'lead', name: x.name, extra: x.extra }); });
         g.rows.forEach(function (x) { b.rows.push({ type: 'row', n: x.n, name: x.name, extra: x.extra }); });
@@ -3293,14 +3297,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     o.push({ t: 'line', x1: x, y1: y, x2: x + w, y2: y, c: LINE, lw: 0.25 });
   }
 
-  /* the station table: waiter | ST | tables | junior waiter, the station in the middle */
+  /* the station table: ST | waiter | tables | junior waiter */
   function chartCols(x, w, k, meas, b) {
     var s = k.s, lw = 0;
     /* sized for station numbers; a post without tables (PASTRY, STBY / SET-UP) also uses the tables column */
     b.rows.forEach(function (r) { if (r.type === 'st' && r.tables) lw = Math.max(lw, meas(r.label, 'InterBold', s * 0.9)); });
     lw = Math.min(Math.max(lw + k.pad * 2, s * PT * 3), w * 0.22);
     var tw = Math.min(w * 0.24, s * PT * 9.5), nw = (w - lw - tw) / 2;
-    return { n1: x, nw: nw, l: x + nw, lw: lw, t: x + nw + lw, tw: tw, n2: x + nw + lw + tw };
+    return { l: x, lw: lw, n1: x + lw, nw: nw, t: x + lw + nw, tw: tw, n2: x + lw + nw + tw };
   }
   function drawChartRow(o, r, x, y, w, h, by, k, meas, b) {
     var s = k.s, pad = k.pad, c = chartCols(x, w, k, meas, b);
@@ -3310,18 +3314,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         var px = i === 0 ? c.n1 : c.n2, tw = leadTag(o, meas, px + pad * 0.4, y, h, s);
         nameAndExtra(o, meas, p, 'InterSemi', s, px + pad * 0.4 + tw + pad * 0.7, px + c.nw - pad * 0.5, by, pad);
       });
-      /* a third lead or more: on the label side */
+      /* a third lead or more: in the tables column */
       if (r.people.length > 2) {
-        var more = fitText(meas, r.people.slice(2).map(function (p) { return p.name; }).join(', '), 'InterSemi', s * 0.8, c.lw + c.tw - pad);
-        o.push({ t: 'text', x: c.l + pad * 0.6, y: by, s: more.s, f: 'InterSemi', c: INK, v: more.t, kind: 'name' });
+        var more = fitText(meas, r.people.slice(2).map(function (p) { return p.name; }).join(', '), 'InterSemi', s * 0.8, c.tw - pad);
+        o.push({ t: 'text', x: c.t + pad * 0.6, y: by, s: more.s, f: 'InterSemi', c: INK, v: more.t, kind: 'name' });
       }
       o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: LINE, lw: 0.25 });
       return;
     }
     if (r.type === 'sthead') {
       var hs = s * 0.56, hy = y + h / 2 + hs * PT * 0.36;
-      o.push({ t: 'text', x: c.n1 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'WAITER', cs: 0.3 });
       o.push({ t: 'text', x: c.l + c.lw / 2, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'ST', a: 'center', cs: 0.3 });
+      o.push({ t: 'text', x: c.n1 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'WAITER', cs: 0.3 });
       o.push({ t: 'text', x: c.t + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'TABLES', cs: 0.3 });
       o.push({ t: 'text', x: c.n2 + pad * 0.6, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'JUNIOR WAITER', cs: 0.3 });
       o.push({ t: 'line', x1: x, y1: y + h, x2: x + w, y2: y + h, c: '#b9c3cc', lw: 0.35 });
@@ -3329,16 +3333,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     }
     if (r.closed) o.push({ t: 'rect', x: x, y: y, w: w, h: h, fill: '#eceff2' });
     else if (r.tint) o.push({ t: 'rect', x: x, y: y, w: w, h: h, fill: '#' + r.tint });
-    var wideLabel = !r.tables && meas(r.label, 'InterBold', s * 0.9) > c.lw - pad;
-    var lab = fitText(meas, r.label, 'InterBold', s * 0.9, wideLabel ? c.lw + c.tw - pad : c.lw - pad);
-    o.push({ t: 'text', x: wideLabel ? c.l + pad * 0.6 : c.l + c.lw / 2, y: by, s: lab.s, f: 'InterBold', c: r.closed ? FAINT : INK, v: lab.t, a: wideLabel ? 'left' : 'center', kind: 'label', full: r.label });
+    /* a post without tables (PASTRY, TOAST, STBY / SET-UP DR @ 8am) is named in the tables column, a little
+       smaller when long rather than cut */
+    var wideLabel = !r.tables && !!r.label;
+    var ls = wideLabel ? Math.min(s * 0.9, Math.max(s * 0.62, s * 0.9 * (c.tw - pad) / Math.max(0.1, meas(r.label, 'InterBold', s * 0.9)))) : s * 0.9;
+    var lab = fitText(meas, r.label, 'InterBold', ls, wideLabel ? c.tw - pad : c.lw - pad);
+    o.push({ t: 'text', x: wideLabel ? c.t + pad * 0.6 : c.l + c.lw / 2, y: by, s: lab.s, f: 'InterBold', c: r.closed ? FAINT : INK, v: lab.t, a: wideLabel ? 'left' : 'center', kind: 'label', full: r.label });
     if (r.tables) {
       /* table numbers are never cut: the text gets smaller instead */
       var tt = r.tables.replace(/\s*-\s*/g, ' · ').replace(/\s+/g, ' ').replace(/^[ ·]+|[ ·]+$/g, '').replace(/( · )+/g, ' · ');
       var ts = Math.min(s * 0.7, s * 0.7 * (c.tw - pad) / Math.max(0.1, meas(tt, 'Inter', s * 0.7)));
       o.push({ t: 'text', x: c.t + pad * 0.6, y: by, s: ts, f: 'Inter', c: /^\d/.test(tt) ? MUTED : INK, v: tt });
     }
-    o.push({ t: 'line', x1: c.l, y1: y + h * 0.18, x2: c.l, y2: y + h * 0.82, c: LINE, lw: 0.25 });
+    o.push({ t: 'line', x1: c.n1, y1: y + h * 0.18, x2: c.n1, y2: y + h * 0.82, c: LINE, lw: 0.25 });
+    o.push({ t: 'line', x1: c.t, y1: y + h * 0.18, x2: c.t, y2: y + h * 0.82, c: LINE, lw: 0.25 });
     o.push({ t: 'line', x1: c.n2, y1: y + h * 0.18, x2: c.n2, y2: y + h * 0.82, c: LINE, lw: 0.25 });
     if (r.closed) {
       [c.n1, c.n2].forEach(function (nx) { o.push({ t: 'text', x: nx + c.nw / 2, y: by, s: s * 0.74, f: 'InterSemi', c: FAINT, v: 'CLOSED', a: 'center', cs: 0.6 }); });
@@ -4174,16 +4182,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var d = day(), x = S.duties[dutyId], c = M.chart(S, ui.iso, dutyId);
     var hours = T.rangesText(M.hours(x, d.kind));
     var nonLeads = Object.keys(c.on).filter(function (cid) { return !c.on[cid].lead; }).sort(function (a, b) { return name(a).localeCompare(name(b)); });
+    var anyRole = nonLeads.some(function (k) { return roleOfCrew(k); });
     function opts(cur, slot) {
       var o = '<option value="">—</option>';
       if (cur) o += '<option value="' + cur + '" selected>' + esc(name(cur)) + '</option>';
-      var free = c.free.filter(function (k) { return k !== cur; }), placed = nonLeads.filter(function (k) { return k !== cur && c.placed[k]; });
-      /* without a station: the waiters first on the left, the junior waiters first on the right */
-      var want = slot ? 'junior' : 'waiter', other = slot ? 'waiter' : 'junior';
-      [[want, ROLE_NAME[want]], [other, ROLE_NAME[other]], ['', 'Others']].forEach(function (g) {
-        var ks = free.filter(function (k) { return roleOfCrew(k) === g[0]; });
-        if (ks.length) o += '<optgroup label="No station yet · ' + g[1] + '">' + ks.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
-      });
+      /* the left places list waiters only, the right places junior waiters only
+         (everyone, when nobody on the chart has a waiter or junior waiter position) */
+      var want = slot ? 'junior' : 'waiter', fits = function (k) { return !anyRole || roleOfCrew(k) === want; };
+      var free = c.free.filter(function (k) { return k !== cur && fits(k); }), placed = nonLeads.filter(function (k) { return k !== cur && c.placed[k] && fits(k); });
+      if (free.length) o += '<optgroup label="No station yet · ' + (anyRole ? ROLE_NAME[want] : 'everyone') + '">' + free.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
       if (placed.length) {
         o += '<optgroup label="Move here (swap)">' + placed.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + ' — ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
         o += '<optgroup label="Also here (a second place)">' + placed.map(function (k) { return '<option value="+' + k + '">' + esc(name(k)) + ' + ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';

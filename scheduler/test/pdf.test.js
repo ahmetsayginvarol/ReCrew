@@ -43,7 +43,11 @@ for (const [label, n, st] of [['a small day', 12, false], ['a full day', 90, fal
     const S = day(n, st), pg = pages(S);
     assert.deepStrictEqual(pg.map(p => p.sheet), ['MDR', 'WFM', 'Others']);
     const names = pg.flatMap(p => p.ops.filter(o => o.kind === 'name'));
-    const want = [...new Set(S.days[ISO].assigns.map(a => S.crew[a.crew].name))].sort();
+    /* everyone but the station chart's crew without a station yet (not printed) */
+    const free = new Set();
+    M.dutyList(S).filter(d => d.stations).forEach(d => { const c = M.chart(S, ISO, d.id); if (c.rows.some(r => r.crew[0] || r.crew[1])) c.free.forEach(k => free.add(k)); });
+    if (st) assert.ok(free.size, 'some without a station in this day');
+    const want = [...new Set(S.days[ISO].assigns.filter(a => !free.has(a.crew)).map(a => S.crew[a.crew].name))].sort();
     assert.deepStrictEqual([...new Set(names.map(o => o.full))].sort(), want);
     assert.deepStrictEqual(names.filter(o => o.v !== o.full).map(o => o.full), [], 'no name cut short');
     pg.forEach(p => {

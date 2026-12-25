@@ -60,7 +60,7 @@ test('the W.F.M and Others pages run from the earliest duty to the latest', () =
   assert.deepStrictEqual(pg.map(p => p.sheet), ['MDR', 'WFM', 'Others']);
 });
 
-test('printed station chart: waiter on the left, the station in the middle, junior waiter on the right', () => {
+test('printed station chart: ST | waiter | tables | junior waiter; crew without a station are not printed', () => {
   const { S, iso } = day(), bd = M.dutyList(S).find(d => d.name === 'BREAKFAST MDR').id;
   ['c20', 'c21'].forEach((c, i) => { S.crew[c] = { id: c, name: (i ? 'Junior' : 'Senior') + ', Pat', position: i ? 'JWTR' : 'WTR', fromList: true, active: true, daysOff: [], aliases: [], notes: '' }; M.addAssign(S, iso, c, bd); });
   M.place(S, iso, bd, S.stations[1].id, 0, 'c20'); M.place(S, iso, bd, S.stations[1].id, 1, 'c21');
@@ -68,6 +68,9 @@ test('printed station chart: waiter on the left, the station in the middle, juni
   const t = v => pg.ops.find(o => o.t === 'text' && (o.full === v || o.v === v));
   const w = t('Senior, Pat'), st = pg.ops.find(o => o.kind === 'label' && o.full === S.stations[1].label), j = t('Junior, Pat');
   assert.ok(w && st && j);
-  assert.ok(w.x < st.x && st.x < j.x, [w.x, st.x, j.x].join(' < '));
-  assert.ok(t('WAITER').x < t('ST').x && t('ST').x < t('JUNIOR WAITER').x);
+  assert.ok(st.x < w.x && w.x < j.x, [st.x, w.x, j.x].join(' < '));
+  assert.ok(t('ST').x < t('WAITER').x && t('WAITER').x < t('TABLES').x && t('TABLES').x < t('JUNIOR WAITER').x);
+  /* the rest of BREAKFAST MDR has no station: left off the printout, and off the head count */
+  assert.ok(!pg.ops.some(o => o.t === 'text' && /^Crew[A-T], Ann$/.test(o.full || o.v) && S.days[iso].assigns.some(a => a.duty === bd && S.crew[a.crew].name === (o.full || o.v))));
+  assert.ok(pg.ops.some(o => o.t === 'text' && o.v === '2 people'), 'only the placed two are counted');
 });

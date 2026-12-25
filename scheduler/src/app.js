@@ -201,16 +201,15 @@
     var d = day(), x = S.duties[dutyId], c = M.chart(S, ui.iso, dutyId);
     var hours = T.rangesText(M.hours(x, d.kind));
     var nonLeads = Object.keys(c.on).filter(function (cid) { return !c.on[cid].lead; }).sort(function (a, b) { return name(a).localeCompare(name(b)); });
+    var anyRole = nonLeads.some(function (k) { return roleOfCrew(k); });
     function opts(cur, slot) {
       var o = '<option value="">—</option>';
       if (cur) o += '<option value="' + cur + '" selected>' + esc(name(cur)) + '</option>';
-      var free = c.free.filter(function (k) { return k !== cur; }), placed = nonLeads.filter(function (k) { return k !== cur && c.placed[k]; });
-      /* without a station: the waiters first on the left, the junior waiters first on the right */
-      var want = slot ? 'junior' : 'waiter', other = slot ? 'waiter' : 'junior';
-      [[want, ROLE_NAME[want]], [other, ROLE_NAME[other]], ['', 'Others']].forEach(function (g) {
-        var ks = free.filter(function (k) { return roleOfCrew(k) === g[0]; });
-        if (ks.length) o += '<optgroup label="No station yet · ' + g[1] + '">' + ks.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
-      });
+      /* the left places list waiters only, the right places junior waiters only
+         (everyone, when nobody on the chart has a waiter or junior waiter position) */
+      var want = slot ? 'junior' : 'waiter', fits = function (k) { return !anyRole || roleOfCrew(k) === want; };
+      var free = c.free.filter(function (k) { return k !== cur && fits(k); }), placed = nonLeads.filter(function (k) { return k !== cur && c.placed[k] && fits(k); });
+      if (free.length) o += '<optgroup label="No station yet · ' + (anyRole ? ROLE_NAME[want] : 'everyone') + '">' + free.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + '</option>'; }).join('') + '</optgroup>';
       if (placed.length) {
         o += '<optgroup label="Move here (swap)">' + placed.map(function (k) { return '<option value="' + k + '">' + esc(name(k)) + ' — ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
         o += '<optgroup label="Also here (a second place)">' + placed.map(function (k) { return '<option value="+' + k + '">' + esc(name(k)) + ' + ' + esc(c.placed[k].join(', ')) + '</option>'; }).join('') + '</optgroup>';
