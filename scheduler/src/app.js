@@ -1462,6 +1462,7 @@
     if (act === 'addskill') { var nv = $('#tplSkill').value, gv = $('#tplSkillGroup').value; if (!nv.trim()) { $('#tplSkill').focus(); return; } change(function () { M.addSkill(S, nv, gv); }); return; }
     if (act === 'resetskills') { var nb = 0; change(function () { M.defaultSkills().forEach(function (k) { if (!(S.skills || []).some(function (x) { return x.name.toLowerCase() === k.name.toLowerCase(); })) { M.addSkill(S, k.name, k.group); nb++; } }); }); toast(nb ? nb + ' preset skill' + (nb > 1 ? 's' : '') + ' put back.' : 'Every preset skill is in the list.'); return; }
     if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
+    if (act === 'assigner') { window.open('CrewAssigner.html', '_blank'); return; }
     if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = M.newDuty(id, 'NEW DUTY', 'MDR', M.dutyList(S).length); }); return; }
     if (act === 'addcrew') {
       var nm = prompt('Name, written as "Surname, Given names":'); if (!nm || !nm.trim()) return;

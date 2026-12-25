@@ -13,7 +13,7 @@
       try { var r = indexedDB.open('crewAssigner', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; } catch (e) { rej(e); }
     });
   }
-  function kv(mode, fn) { return idb().then(function (db) { return new Promise(function (res, rej) { var t = db.transaction('kv', mode), s = t.objectStore('kv'), q = fn(s); t.oncomplete = function () { res(q && q.result); }; t.onerror = function () { rej(t.error); }; }); }); }
+  function kv(mode, fn) { return idb().then(function (db) { return new Promise(function (res, rej) { try { var t = db.transaction('kv', mode), s = t.objectStore('kv'), q = fn(s); t.oncomplete = function () { res(q && q.result); }; t.onerror = function () { rej(t.error); }; } catch (e) { rej(e); } }); }); }
   function kvGet(k) { return kv('readonly', function (s) { return s.get(k); }).catch(function () { return null; }); }
   function kvSet(k, v) { return kv('readwrite', function (s) { return s.put(v, k); }).catch(function () { return null; }); }
   function kvDel(k) { return kv('readwrite', function (s) { return s.delete(k); }).catch(function () { return null; }); }
@@ -53,7 +53,7 @@
   function pack(state) { return JSON.stringify({ app: 'CrewAssigner', format: FORMAT, savedAt: Date.now(), data: state }); }
 
   function create(opts) {
-    var D = { supported: supported, handle: null, name: '', status: supported ? 'off' : 'manual', savedAt: 0, error: '' };
+    var D = { supported: supported, recrew: false, handle: null, name: '', status: supported ? 'off' : 'manual', savedAt: 0, error: '' };
     var writing = false, again = false, timer = null;
     function set(st, err) { D.status = st; D.error = err || ''; opts.onStatus(D); }
     function write() {
@@ -75,10 +75,12 @@
         return d;
       });
     }
+    /* a recrew_db folder is stored as the folder (a handle look-alike cannot be stored) */
     function adopt(h) {
-      D.handle = h; D.name = h.name || 'database';
-      return kvSet('dbHandle', h);
+      D.handle = h; D.name = h.name || 'database'; D.recrew = !!h.recrew;
+      return kvSet('dbHandle', h.recrew ? { recrewDir: h.dir } : h);
     }
+    function revive(h) { return h && h.recrewDir && root.RecrewLink ? root.RecrewLink.handle(h.recrewDir) : h; }
     function loadFrom(h) {          /* read the file, merge it in, write the merged result back */
       return readFile(h).then(function (d) {
         if (d) opts.setState(merge(opts.getState(), d));
@@ -108,13 +110,34 @@
           set('ok'); return loadFrom(h);
         });
       },
-      disconnect: function () { D.handle = null; D.name = ''; clearTimeout(timer); set(supported ? 'off' : 'manual'); return kvDel('dbHandle'); },
+      /* the database inside recrew_db.js, shared with ReCrew Scheduler: what is in it and here is merged */
+      useRecrew: function (dir) {
+        var h = root.RecrewLink.handle(dir);
+        return h.requestPermission({ mode: 'readwrite' }).then(function (p) {
+          if (p !== 'granted') throw new Error('Permission to save in ' + dir.name + ' was not given.');
+          return adopt(h).then(function () { return loadFrom(h); }).then(function () { set('ok'); return 'opened'; });
+        });
+      },
+      disconnect: function () { D.handle = null; D.name = ''; D.recrew = false; clearTimeout(timer); set(supported ? 'off' : 'manual'); return kvDel('dbHandle'); },
       boot: function () {
         if (!supported) { set('manual'); return Promise.resolve(); }
         var stored = root.__crewTestHandle ? Promise.resolve(root.__crewTestHandle) : kvGet('dbHandle');
         return stored.then(function (h) {
+          h = revive(h);
+          /* nothing chosen yet: the folder of recrew_db that ReCrew Scheduler was given on this computer */
+          if (!h && root.RecrewLink) return root.RecrewLink.getDir().then(function (dir) {
+            if (!dir) { set('off'); return; }
+            return root.RecrewLink.has(dir).then(function (ok) {
+              if (!ok) { set('off'); return; }
+              var rh = root.RecrewLink.handle(dir);
+              return adopt(rh).then(function () { return rh.queryPermission({ mode: 'readwrite' }); }).then(function (p) {
+                if (p === 'granted') { set('ok'); return loadFrom(rh); }
+                set('need');
+              });
+            });
+          });
           if (!h || !h.queryPermission) { set('off'); return; }
-          D.handle = h; D.name = h.name || 'database';
+          D.handle = h; D.name = h.name || 'database'; D.recrew = !!h.recrew;
           return h.queryPermission({ mode: 'readwrite' }).then(function (p) {
             if (p === 'granted') { set('ok'); return loadFrom(h); }
             set('need');

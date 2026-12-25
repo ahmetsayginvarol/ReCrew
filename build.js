@@ -8,6 +8,7 @@ html = html.replace('/*__PDFJS__*/', () => safe(rd('node_modules/pdfjs-dist/buil
 html = html.replace('/*__PDFWORKER__*/', () => safe(rd('node_modules/pdfjs-dist/build/pdf.worker.min.js')));
 html = html.replace('/*__FLOORMAP__*/', () => safe(rd('src/floormap.js')));
 html = html.replace('/*__SYNC__*/', () => safe(rd('src/sync.js')));
+html = html.replace('/*__RECREW__*/', () => safe(rd('src/recrew.js')));
 html = html.replace('/*__DB__*/', () => safe(rd('src/db.js')));
 html = html.replace('/*__PDFSHEET__*/', () => safe(rd('src/pdfsheet.js')));
 html = html.replace('/*__PARSER__*/', () => safe(rd('src/parser.js')));

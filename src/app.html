@@ -23,6 +23,7 @@
   <div class="spacer"></div>
   <button class="dbpill sync off" id="syncPill" data-act="sync" title="Cloud sync"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></svg><span id="syncTxt" class="lbl"></span></button>
   <button class="dbpill off" id="dbPill" data-act="db"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></svg><span id="dbTxt" class="lbl"></span></button>
+  <button class="btn" data-act="recrew" id="rcBtn" hidden title="Open a day planned in ReCrew Scheduler (recrew_db, in this folder)"><svg class="rc-mark" viewBox="0 0 64 64" aria-hidden="true" style="width:16px;height:16px"><rect x="2" y="2" width="28" height="28" rx="7" fill="#0E2233"/><rect x="34" y="2" width="28" height="28" rx="7" fill="#0C7A8C"/><rect x="2" y="34" width="28" height="28" rx="7" fill="#0C7A8C"/><rect x="34" y="34" width="28" height="28" rx="7" fill="#0E2233"/><circle cx="48" cy="48" r="7.5" fill="#E0A100"/></svg><span class="lbl">ReCrew day</span></button>
   <button class="btn" data-act="open" title="Open the schedule (Excel or PDF)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl">Open schedule</span></button>
   <button class="btn" data-act="stations" title="Edit the list of stations / positions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="lbl">Stations</span></button>
   <button class="btn" data-act="add" title="Add someone who is not on the schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Add person</span></button>
@@ -73,6 +74,7 @@
     <h1>Drop the crew schedule here</h1>
     <p>Excel file (.xls / .xlsx) or a PDF of the daily dining crew schedule.<br>Crew are read from the headers in the file, so any layout of the same template works.</p>
     <button class="btn primary" data-act="open">Choose file…</button>
+    <p class="rc-or" id="rcEmpty" hidden>or <button class="btn" data-act="recrew"><svg class="rc-mark" viewBox="0 0 64 64" aria-hidden="true" style="width:16px;height:16px"><rect x="2" y="2" width="28" height="28" rx="7" fill="#0E2233"/><rect x="34" y="2" width="28" height="28" rx="7" fill="#0C7A8C"/><rect x="2" y="34" width="28" height="28" rx="7" fill="#0C7A8C"/><rect x="34" y="34" width="28" height="28" rx="7" fill="#0E2233"/><circle cx="48" cy="48" r="7.5" fill="#E0A100"/></svg> Open a day from ReCrew Scheduler</button></p>
   </div>
   <div class="empty-wm">© All rights reserved · Created by Ahmet Saygin VAROL</div>
 </div>
@@ -152,6 +154,13 @@
       <div id="crewDetail" class="crew-detail"></div>
     </div>
     <div class="dlg-f"><button class="btn primary" value="close">Close</button></div>
+  </form>
+</dialog>
+<dialog id="dlgRecrew">
+  <form method="dialog">
+    <div class="dlg-h">Days planned in ReCrew Scheduler</div>
+    <div class="dlg-b" id="rcBody"></div>
+    <div class="dlg-f"><button class="btn" value="close">Close</button></div>
   </form>
 </dialog>
 <dialog id="dlgDb">
@@ -285,6 +294,7 @@
 <script type="text/plain" id="pdfWorker">/*__PDFWORKER__*/</script>
 <script>/*__PDFSHEET__*/</script>
 <script>/*__FLOORMAP__*/</script>
+<script>/*__RECREW__*/</script>
 <script>/*__DB__*/</script>
 <script>/*__SYNC__*/</script>
 <script>/*__PARSER__*/</script>

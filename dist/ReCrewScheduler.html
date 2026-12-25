@@ -378,6 +378,8 @@ table.stc td.sl.s0 select{text-align:right;text-align-last:right}
     <div class="menu" id="menu">
       <button data-act="pdf">Save the schedule as PDF</button>
       <hr>
+      <button data-act="assigner" title="Crew Assigner, in the same folder: puts the W.F.M crew of the day on their stations, from this data">Crew Assigner: W.F.M stations ↗</button>
+      <hr>
       <button data-act="importsched">Import schedules (Excel, one or many)…</button>
       <button data-act="importmaster">Import the crew master list…</button>
       <hr>
@@ -3456,9 +3458,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   var NAME = 'recrew_db.js', ALT = 'recrew_db.json', HIST = 'recrew_db_history', KEEP = 30, APP = 'ReCrewScheduler';
 
   function wrap(state) { return { app: APP, format: 1, savedAt: state.savedAt || Date.now(), data: state }; }
-  function text(state) {
+  /* cur: the file as it is now. Crew Assigner keeps its W.F.M station work in the same file ("assigner");
+     the Scheduler writes that part back as it found it. */
+  function text(state, cur) {
+    var o = wrap(state);
+    if (cur && cur.assigner) o.assigner = cur.assigner;
     return '/* ReCrew Scheduler data (recrew_db). Keep it next to ReCrewScheduler.html; the app reads and saves it.\n' +
-      '   Everything after "window.RECREW_DB =" is JSON. */\nwindow.RECREW_DB = ' + JSON.stringify(wrap(state)) + ';\n';
+      '   Crew Assigner keeps its W.F.M stations in it too ("assigner").\n' +
+      '   Everything after "window.RECREW_DB =" is JSON. */\nwindow.RECREW_DB = ' + JSON.stringify(o) + ';\n';
   }
   /* the wrapped data from recrew_db.js, or from plain JSON (a backup, or recrew_db.json); null if neither */
   function parse(t) {
@@ -3526,7 +3533,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         if (db && !force && db.savedAt > self.known && db.savedAt !== state.savedAt) { var e = new Error('changed elsewhere'); e.conflict = db; throw e; }
         var today = day(Date.now());
         return (self.kept === today ? Promise.resolve() : keep(self.dir, db, today).then(function () { if (db) self.kept = today; }))
-          .then(function () { return put(self.dir, NAME, text(state)); })
+          .then(function () { return put(self.dir, NAME, text(state, db)); })
           .then(function () { self.known = state.savedAt; self.lastWrite = Date.now(); });
       });
     });
@@ -5428,6 +5435,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (act === 'addskill') { var nv = $('#tplSkill').value, gv = $('#tplSkillGroup').value; if (!nv.trim()) { $('#tplSkill').focus(); return; } change(function () { M.addSkill(S, nv, gv); }); return; }
     if (act === 'resetskills') { var nb = 0; change(function () { M.defaultSkills().forEach(function (k) { if (!(S.skills || []).some(function (x) { return x.name.toLowerCase() === k.name.toLowerCase(); })) { M.addSkill(S, k.name, k.group); nb++; } }); }); toast(nb ? nb + ' preset skill' + (nb > 1 ? 's' : '') + ' put back.' : 'Every preset skill is in the list.'); return; }
     if (act === 'addstation') { change(function () { S.stations.push({ id: M.rid('s'), label: '', tables: '', tint: '' }); }); return; }
+    if (act === 'assigner') { window.open('CrewAssigner.html', '_blank'); return; }
     if (act === 'addduty') { change(function () { var id = M.rid('d'); S.duties[id] = M.newDuty(id, 'NEW DUTY', 'MDR', M.dutyList(S).length); }); return; }
     if (act === 'addcrew') {
       var nm = prompt('Name, written as "Surname, Given names":'); if (!nm || !nm.trim()) return;

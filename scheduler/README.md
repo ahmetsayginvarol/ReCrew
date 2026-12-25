@@ -8,6 +8,8 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
 
 ## recrew_db: the data file
 
+**Crew Assigner uses the same file.** Keep `CrewAssigner.html` in this folder: it opens the day's W.F.M crew straight from recrew_db, follows changes made here, and keeps its own stations, placements and history in the same file (its own part, `"assigner"`, which the Scheduler writes back untouched). ☰ → **Crew Assigner: W.F.M stations ↗** opens it. See the main README.
+
 - **Where:** `recrew_db.js` in the same folder as `ReCrewScheduler.html`. Its content is JSON after `window.RECREW_DB =`.
   - Why `.js` and not `.json`: a page opened from disk may read a file beside it only as a script. A `.json` file there cannot be read without the user picking it. The `.js` file is read at start with no question asked.
 - **At start:** the app reads `recrew_db.js` beside it and compares it with the browser's copy; the newer one is used.

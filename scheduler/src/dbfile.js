@@ -12,9 +12,14 @@
   var NAME = 'recrew_db.js', ALT = 'recrew_db.json', HIST = 'recrew_db_history', KEEP = 30, APP = 'ReCrewScheduler';
 
   function wrap(state) { return { app: APP, format: 1, savedAt: state.savedAt || Date.now(), data: state }; }
-  function text(state) {
+  /* cur: the file as it is now. Crew Assigner keeps its W.F.M station work in the same file ("assigner");
+     the Scheduler writes that part back as it found it. */
+  function text(state, cur) {
+    var o = wrap(state);
+    if (cur && cur.assigner) o.assigner = cur.assigner;
     return '/* ReCrew Scheduler data (recrew_db). Keep it next to ReCrewScheduler.html; the app reads and saves it.\n' +
-      '   Everything after "window.RECREW_DB =" is JSON. */\nwindow.RECREW_DB = ' + JSON.stringify(wrap(state)) + ';\n';
+      '   Crew Assigner keeps its W.F.M stations in it too ("assigner").\n' +
+      '   Everything after "window.RECREW_DB =" is JSON. */\nwindow.RECREW_DB = ' + JSON.stringify(o) + ';\n';
   }
   /* the wrapped data from recrew_db.js, or from plain JSON (a backup, or recrew_db.json); null if neither */
   function parse(t) {
@@ -82,7 +87,7 @@
         if (db && !force && db.savedAt > self.known && db.savedAt !== state.savedAt) { var e = new Error('changed elsewhere'); e.conflict = db; throw e; }
         var today = day(Date.now());
         return (self.kept === today ? Promise.resolve() : keep(self.dir, db, today).then(function () { if (db) self.kept = today; }))
-          .then(function () { return put(self.dir, NAME, text(state)); })
+          .then(function () { return put(self.dir, NAME, text(state, db)); })
           .then(function () { self.known = state.savedAt; self.lastWrite = Date.now(); });
       });
     });

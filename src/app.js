@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.7.1';
+  var KEY = 'crewAssigner.v1', VERSION = '3.8.0';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -1122,6 +1122,71 @@
      .catch(function (e) { if (e && e.name === 'AbortError') return; renderDb(); toast((e && e.message) || 'Could not use that file.'); });
   }
   function timeOf(t) { return t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''; }
+  /* ================================================================ ReCrew Scheduler
+     recrew_db.js next to the app holds the days planned in ReCrew Scheduler. The W.F.M crew of a day are read
+     from it as from a schedule file; a day opened from it follows the changes made there (placements are kept,
+     matched by name and shift, as for a corrected schedule). */
+  var RC = null, rcBusy = false, rcEmptyAt = '';
+  function rcUi() { var b = $('#rcBtn'), e = $('#rcEmpty'); if (b) b.hidden = !RC; if (e) e.hidden = !RC; }
+  function rcOpen(iso, quiet) {
+    if (!RC || !iso) return false;
+    var res = RecrewLink.toResult(RC, iso);
+    if (!res.entries.filter(function (e) { return !e.lead; }).length) { if (!quiet) toast('Nobody is on a W.F.M duty on ' + longDate(iso) + ' in ReCrew Scheduler yet.'); return false; }
+    loadParsed(res, 'ReCrew Scheduler', { iso: iso, source: 'recrew', quiet: quiet, sig: RecrewLink.signature(RC, iso) });
+    return true;
+  }
+  /* today when it is planned, else the next planned day, else the last one */
+  function rcPickDay() {
+    var ds = RecrewLink.days(RC).filter(function (d) { return d.crew; }), t = isoOf(new Date());
+    if (!ds.length) return '';
+    var on = ds.filter(function (d) { return d.iso >= t; });
+    return on.length ? on[0].iso : ds[ds.length - 1].iso;
+  }
+  function rcCheck(first) {
+    if (rcBusy || !window.RecrewLink) return; rcBusy = true;
+    RecrewLink.loadBeside().then(function (db) {
+      rcBusy = false; RC = db; rcUi();
+      if (!db) return;
+      /* this computer has not been given the folder yet: Crew Assigner's data in recrew_db is still read */
+      if (first && db.assigner && !DB.info.recrew) {
+        var d = CrewDB.unwrap(db.assigner);
+        if (d && (db.assigner.savedAt || 0) > (S.savedAt || 0)) { S = upgrade(CrewDB.merge(S, d)); sessCache = {}; save(); renderAll(); }
+      }
+      if (S.meta && S.meta.source === 'recrew' && S.meta.iso) {
+        var sig = RecrewLink.signature(db, S.meta.iso);
+        if (sig === S.meta.rcSig) return;
+        if (!rcOpen(S.meta.iso, true) && rcEmptyAt !== S.meta.iso + sig) { rcEmptyAt = S.meta.iso + sig; toast('ReCrew Scheduler: nobody is on a W.F.M duty on ' + S.meta.dateText + ' now. The board is left as it was.'); }
+        return;
+      }
+      if (first && !S.entries.length) rcOpen(rcPickDay(), false);
+    }, function () { rcBusy = false; });
+  }
+  function openRcDays() {
+    if (!RC) { toast('recrew_db.js was not found next to this app. Keep CrewAssigner.html in the folder of ReCrewScheduler.html.'); return; }
+    var t = isoOf(new Date()), cur = S.meta && S.meta.source === 'recrew' ? S.meta.iso : '';
+    var ds = RecrewLink.days(RC);
+    var kind = function (d) { return ({ sea: 'Sea day', port: 'Port', turn: 'Turnaround' }[d.kind] || '') + (d.port ? ' · ' + d.port : ''); };
+    $('#rcBody').innerHTML = '<p style="margin-top:0">The W.F.M crew of a day planned in ReCrew Scheduler. Changes made there show up here by themselves; placements are kept.</p>' +
+      (ds.length ? '<div class="rc-days">' + ds.slice().reverse().map(function (d) {
+        return '<button type="button" class="rc-day' + (d.iso === cur ? ' cur' : '') + (d.crew ? '' : ' none') + '"' + (d.crew ? ' data-act="rcday" data-iso="' + d.iso + '"' : ' disabled') + '><b>' + esc(longDate(d.iso)) + '</b><span class="k">' + esc(kind(d)) + '</span>' +
+          (d.iso === t ? '<span class="tag">today</span>' : '') + (d.iso === cur ? '<span class="tag">open</span>' : '') +
+          '<span class="n">' + (d.crew ? d.crew + ' crew · ' + d.groups + ' W.F.M dut' + (d.groups === 1 ? 'y' : 'ies') : 'nobody on the W.F.M') + '</span></button>';
+      }).join('') + '</div>' : '<p class="muted">No days are planned in ReCrew Scheduler yet.</p>');
+    $('#dlgRecrew').showModal();
+  }
+  /* keep this app's database in recrew_db.js: the folder ReCrew Scheduler was given, or picked now */
+  function useRecrewDb() {
+    return RecrewLink.getDir().then(function (dir) {
+      return dir ? { dir: dir, picked: false } : RecrewLink.pick().then(function (d) { return { dir: d, picked: true }; });
+    }).then(function (o) {
+      return RecrewLink.has(o.dir).then(function (ok) {
+        if (!ok) throw new Error('There is no recrew_db.js in ' + o.dir.name + '. Pick the folder of ReCrew Scheduler, or open ReCrew Scheduler there first.');
+        if (o.picked) RecrewLink.putDir(o.dir);
+        return DB.useRecrew(o.dir);
+      });
+    });
+  }
+
   /* ================================================================ cloud sync
      The board is shared as small items, each decided on its own (newest wins):
        st                       the station list
@@ -1331,6 +1396,8 @@
   function fillDb() {
     var D = DB.info, h = '';
     if (D.supported) {
+      if (D.recrew) h += '<p class="small" style="margin-top:0">The database is kept in <b>recrew_db.js</b>, the data file of ReCrew Scheduler in this folder: one file for both apps.</p>';
+      else if (window.RecrewLink && RecrewLink.supported()) h += '<div class="dbcard"><b>recrew_db</b><span>' + (RC ? 'ReCrew Scheduler\'s data file is next to this app.' : 'The data file of ReCrew Scheduler.') + ' Keep the stations, every breakfast and lunch and the crew history in it too, so both apps use one file.</span></div><div class="dbbtns"><button type="button" class="btn primary" data-act="dbrecrew">Use recrew_db (shared with ReCrew Scheduler)…</button></div>';
       if (D.handle && D.status !== 'need') h += '<div class="dbcard ok"><b>' + esc(D.name) + '</b><span>' + (D.status === 'error' ? 'Last save failed: ' + esc(D.error) : 'Connected. Every change is saved into this file' + (D.savedAt ? ' (last ' + timeOf(D.savedAt) + ')' : '') + '.') + '</span></div>' +
         '<div class="dbbtns"><button type="button" class="btn" data-act="dbopen">Switch to another file…</button><button type="button" class="btn" data-act="dboff">Disconnect</button></div>';
       else if (D.status === 'need') h += '<div class="dbcard warn"><b>' + esc(D.name) + '</b><span>Needs your OK to keep saving.</span></div><div class="dbbtns"><button type="button" class="btn primary" data-act="dbre">Reconnect</button><button type="button" class="btn" data-act="dboff">Forget this file</button></div>';
@@ -1433,6 +1500,8 @@
     S.fileName = fileName; if (own.length) S.offerOwn = dateText; else delete S.offerOwn;   /* set before the first save, so that day's record is kept */
     var iso = useIso;
     S.meta = { loadedAt: Date.now(), fileIso: fileIso, iso: iso, title: res.meta.title, dateText: dateText, sea: res.meta.sea, dayKind: res.meta.dayKind || '', skipped: res.skippedServices || [], otherRead: res.otherRoomsRead || 0, leads: res.meta.leads, sheets: res.sheets, warnings: res.warnings };
+    if (forced && forced.source) { S.meta.source = forced.source; S.meta.rcSig = forced.sig || ''; }   /* a day from ReCrew Scheduler: it follows the changes made there */
+    var quiet = !!(forced && forced.quiet);
     cleanRemarks();
     if (same) {   /* people added by hand stay when the same day's schedule is uploaded again */
       var manual = S.entries.filter(function (e) { return e.manual && !res.entries.some(function (n) { return pkey(n.name) === pkey(e.name); }); });
@@ -1446,9 +1515,9 @@
     commit();
     var crew = res.entries.filter(function (e) { return !e.lead; }).length;
     if (own.length) renderAll();   /* this day was worked on before: offered on the board, never applied by itself */
-    if (res.entries.length && !reread) askSession();
+    if (res.entries.length && !reread && !quiet) askSession();
     if (carry) { var kept = Object.keys(S.assigns.breakfast).length + Object.keys(S.assigns.lunch).length, had = carry.breakfast.length + carry.lunch.length;
-      toast((reread ? 'Read again' : 'Schedule updated') + ' for ' + dateText + ': ' + kept + ' of ' + had + ' placements kept' + (had > kept ? ' (' + (had - kept) + ' no longer on the schedule)' : '') + '.'); if (!reread) askSession(); return; }
+      toast((quiet ? 'Updated from ReCrew Scheduler' : reread ? 'Read again' : 'Schedule updated') + ' for ' + dateText + ': ' + kept + ' of ' + had + ' placements kept' + (had > kept ? ' (' + (had - kept) + ' no longer on the W.F.M that day)' : '') + '.'); if (!reread && !quiet) askSession(); return; }
     if (!res.entries.length) toast('No crew names found in that file.');
     else toast((res.meta.dateConflict ? 'Sheets show different dates; using ' + dateText.replace(/\s\d{4}$/, '') + '. ' : '') + 'Loaded ' + crew + ' crew in ' + res.blocks.length + ' services' + (res.warnings.length ? ' · ' + res.warnings.length + ' to check' : ''), res.warnings.length ? 'Review' : '', showInfo);
   }
@@ -2123,6 +2192,9 @@
       else if (act === 'needfix') { $('#dlgNeed').close(); var n0 = $('.st.need'); if (n0) n0.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (document.body.getAttribute('data-tab') === 'crew' && innerWidth <= 760) { var tb = $('[data-act=tab-st]'); if (tb) tb.click(); } }
       else if (act === 'needprint') { $('#dlgNeed').close(); openPrint(); }
       else if (act === 'db') { $('#expMenu').classList.remove('open'); openDb(); }
+      else if (act === 'recrew') { openRcDays(); }
+      else if (act === 'rcday') { $('#dlgRecrew').close(); rcOpen(actEl.getAttribute('data-iso'), false); }
+      else if (act === 'dbrecrew') { dbRun(useRecrewDb(), 'Saving into recrew_db, shared with ReCrew Scheduler.'); }
       else if (act === 'dbnew') { dbRun(DB.createNew(), 'Database file created. Every change is now saved into it.'); }
       else if (act === 'dbopen') { dbRun(DB.openExisting(), 'Database file connected: history merged, saving into it from now on.'); }
       else if (act === 'dbre') { dbRun(DB.reconnect(), 'Database file reconnected.'); }
@@ -2277,7 +2349,11 @@
     if (keep) { S.assign = {}; }
   }
   renderAll(); splitNote();
-  DB.boot().then(function () { renderDb(); });
+  DB.boot().then(function () { renderDb(); rcCheck(true); });
+  /* changes made in ReCrew Scheduler show up here: looked for every 15 s and when this window is used again */
+  setInterval(function () { rcCheck(false); }, 15000);
+  window.addEventListener('focus', function () { rcCheck(false); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) rcCheck(false); });
   if (window.CrewSync) {
     SYNC = CrewSync.create({ items: syncItems, apply: syncApply, canDelete: syncCanDelete, onStatus: renderSync });
     SYNC.start(); renderSync();
