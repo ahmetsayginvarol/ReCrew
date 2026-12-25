@@ -82,6 +82,7 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - "Signs off this week" is a note, not an error.
   - Every check has a **Show me** link.
 - **Print** makes a PDF (A4 landscape, one page per sheet when it fits: MDR, W.F.M, Others; the W.F.M and Others pages run from the earliest duty to the latest) and opens it in a new tab, where Edge prints it or saves it. ☰ → **Save the schedule as PDF** downloads it.
+  - The W.F.M page comes in two parts, **BREAKFAST** then **LUNCH** (from a column of its own), each with its head count. A duty goes by its name (LUNCH W.F.M, BREAKFAST HC ON DUTY), otherwise by its start: before 11:00 is breakfast (TEA TIME HC ON DUTY), later is lunch (HC SERVICE).
   - Each duty is a card: its colour, name, number of people and hours on top; leads with a LEAD tag; then numbered names, with personal hours or a note in grey at the right.
   - The station chart is a table: ST | waiter | tables | junior waiter; closed stations greyed out; station colours kept. Posts without tables (PASTRY, STBY / SET-UP…) are named in the tables column. Crew on the duty without a station yet are not printed (nor counted in its header).
   - Cards flow down the columns; a long one continues in the next column with its header repeated.

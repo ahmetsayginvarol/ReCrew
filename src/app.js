@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.8.0';
+  var KEY = 'crewAssigner.v1', VERSION = '3.8.1';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -226,7 +226,8 @@
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
   function index() {
     BM = {}; SM = {};
-    S.blocks.forEach(function (b) { BM[b.key] = b; });
+    /* every group has its colour (days opened from ReCrew Scheduler before 3.8.1 had none) */
+    S.blocks.forEach(function (b, i) { if (typeof b.color !== 'number') b.color = i % COLORS.length; BM[b.key] = b; });
     S.stations.forEach(function (s) { SM[s.id] = s; });
   }
   function newId() { S.seq = (S.seq || 0) + 1; return 's' + S.seq; }

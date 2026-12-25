@@ -74,3 +74,20 @@ test('printed station chart: ST | waiter | tables | junior waiter; crew without 
   assert.ok(!pg.ops.some(o => o.t === 'text' && /^Crew[A-T], Ann$/.test(o.full || o.v) && S.days[iso].assigns.some(a => a.duty === bd && S.crew[a.crew].name === (o.full || o.v))));
   assert.ok(pg.ops.some(o => o.t === 'text' && o.v === '2 people'), 'only the placed two are counted');
 });
+
+test('the W.F.M page in two parts: breakfast, then lunch from a column of its own', () => {
+  assert.strictEqual(L.serviceOf('LUNCH W.F.M', [[570, 660], [690, 960]]), 'lunch');
+  assert.strictEqual(L.serviceOf('BREAKFAST HC ON DUTY', [[330, 690]]), 'breakfast');
+  assert.strictEqual(L.serviceOf('TEA TIME HC ON DUTY', [[390, 660], [900, 960]]), 'breakfast', 'by its start');
+  assert.strictEqual(L.serviceOf('HC SERVICE', [[690, 810]]), 'lunch');
+  const { S, iso } = day();
+  const pg = PDF.layout(S, iso, { doc: new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }) }).find(p => p.sheet === 'WFM');
+  const sec = pg.ops.filter(o => o.kind === 'section');
+  assert.deepStrictEqual(sec.map(o => o.v), ['BREAKFAST', 'LUNCH']);
+  assert.ok(sec[1].x > sec[0].x, 'lunch in a column of its own');
+  const card = n => pg.ops.find(o => o.t === 'text' && (o.full === n || o.v === n));
+  for (const n of ['BREAKFAST HC ON DUTY', 'TEA TIME HC ON DUTY']) assert.ok(card(n).x < sec[1].x, n + ' under breakfast');
+  for (const n of ['LUNCH W.F.M', 'HC SERVICE']) assert.ok(card(n).x >= sec[1].x, n + ' under lunch');
+  /* the other pages have no such parts */
+  assert.ok(!PDF.layout(S, iso, { doc: new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }) }).filter(p => p.sheet !== 'WFM').some(p => p.ops.some(o => o.kind === 'section')));
+});

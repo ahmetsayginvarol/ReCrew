@@ -95,6 +95,10 @@ test('Crew Assigner opens today\'s W.F.M crew from recrew_db, and saves its work
   assert.strictEqual(S.entries.find(e => e.name === NAMES[6]).hours, '12:00-15:00', 'personal hours');
   assert.deepStrictEqual(S.blocks.map(b => b.title), ['BREAKFAST HC ON DUTY 05:30-11:30', 'LUNCH W.F.M 09:30-11:00 & 11:30-16:00', 'HC SERVICE 11:30-13:30']);
   assert.ok(await A.locator('#rcBtn:not([hidden])').count(), 'ReCrew day button');
+  /* every group has its own colour, on the group heading and the names */
+  assert.deepStrictEqual(S.blocks.map(b => b.color), [0, 1, 2]);
+  const cols = await A.locator('#pool .chip').evaluateAll(els => [...new Set(els.map(e => e.style.getPropertyValue('--c')))]);
+  assert.ok(cols.length >= 2 && cols.every(c => /^#[0-9a-f]{6}$/i.test(c.trim())), cols.join(','));
   await A.click('#dlgSession [data-ses="lunch"]');
   /* the shared folder was taken from the Scheduler: no question, saving into recrew_db */
   assert.strictEqual(await A.evaluate(() => window.__picked || 0), 0);

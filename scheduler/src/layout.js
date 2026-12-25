@@ -34,7 +34,7 @@
       var hdr = dr.length ? dr : as[0].ranges;
       var leads = as.filter(function (a) { return a.lead; }), crew = as.filter(function (a) { return !a.lead; });
       crew.sort(function (x, y) { return (x.ranges[0] ? x.ranges[0][0] : 0) - (y.ranges[0] ? y.ranges[0][0] : 0) || S.crew[x.crew].name.localeCompare(S.crew[y.crew].name); });
-      var g = { start: hdr.length ? hdr[0][0] : 1e9, order: d.order || 0, duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
+      var g = { start: hdr.length ? hdr[0][0] : 1e9, service: serviceOf(d.name, hdr), order: d.order || 0, duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
         leads: leads.map(function (a) { var x = parts(S, a, hdr); return { text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }),
         rows: crew.map(function (a, i) { var x = parts(S, a, hdr); return { n: i + 1, text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }) };
       g.lines = 1 + g.leads.length + g.rows.length + 1;
@@ -69,6 +69,13 @@
       return { sheet: sh, title: (S.settings.sheets && S.settings.sheets[sh]) || sh, date: T.dateText(iso, true), kind: { port: 'PORT DAY', turn: 'TURNAROUND DAY' }[day.kind] || 'SEA DAY', port: day.port || '',
         halves: halves, lines: Math.max(lines(halves[0]), lines(halves[1])) };
     });
+  }
+  /* breakfast or lunch, for the W.F.M page: the name says so ("LUNCH W.F.M", "BREAKFAST HC ON DUTY"), else the start
+     time (before 11:00 is breakfast) */
+  function serviceOf(name, rs) {
+    if (/\blunch\b/i.test(name)) return 'lunch';
+    if (/break\s*-?\s*fast|\bb'?\/?fast\b/i.test(name)) return 'breakfast';
+    return rs && rs.length && rs[0][0] < 11 * 60 ? 'breakfast' : 'lunch';
   }
   function byStart(a, b) { return a.start - b.start || a.order - b.order; }
   function lines(gs) { return gs.reduce(function (s, g) { return s + g.lines; }, 0); }
@@ -169,7 +176,7 @@
     return wb;
   }
 
-  var api = { byStart: byStart, sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
+  var api = { serviceOf: serviceOf, byStart: byStart, sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.layout = api; }
 })(typeof window !== 'undefined' ? window : this);

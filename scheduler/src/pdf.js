@@ -50,7 +50,7 @@
     /* station charts first; on the W.F.M and Others pages the duties run from the earliest to the latest */
     gs.sort(function (a, b) { return (b.chart ? 1 : 0) - (a.chart ? 1 : 0) || (sheet.sheet !== 'MDR' && a.start !== undefined ? L.byStart(a, b) : 0); });
     return gs.map(function (g) {
-      var b = { duty: g.duty, name: g.name, hours: g.hours, count: g.count, color: colorOf(g.duty), chart: !!g.chart, rows: [] };
+      var b = { duty: g.duty, name: g.name, hours: g.hours, count: g.count, color: colorOf(g.duty), chart: !!g.chart, service: g.service, rows: [] };
       if (g.chart) {
         if (g.leadParts.length) b.rows.push({ type: 'leads', people: g.leadParts });
         b.rows.push({ type: 'sthead' });
@@ -65,6 +65,19 @@
       }
       return b;
     });
+  }
+
+  /* the W.F.M page in two parts, breakfast then lunch, each under its own heading; lunch starts a column of its own */
+  function withServices(sheet, blocks) {
+    if (sheet.sheet !== 'WFM') return blocks;
+    var out = [];
+    [['breakfast', 'BREAKFAST'], ['lunch', 'LUNCH']].forEach(function (sv) {
+      var bs = blocks.filter(function (b) { return (b.service || 'lunch') === sv[0]; });
+      if (!bs.length) return;
+      out.push({ section: sv[1], count: bs.reduce(function (n, b) { return n + b.count; }, 0), rows: [] });
+      out = out.concat(bs);
+    });
+    return out;
   }
 
   /* sizes in mm for a name size of s points; the station table is a little tighter */
@@ -114,6 +127,14 @@
     newPage();
     blocks.forEach(function (b, bi) {
       var k = kOf(b);
+      if (b.section) {
+        /* a service heading: at the top of a fresh column */
+        if (used > 0) nextCol();
+        var sh = k.hh * 1.05, sc = cols[ci];
+        pieces.push({ block: bi, page: page, col: ci, x: sc.x, y: sc.y + used, w: sc.w, h: sh, section: true, k: k });
+        used += sh + k.gap * 0.6;
+        return;
+      }
       /* the chart has the wide column of the first page to itself; the other cards go beside it */
       if (b.chart && cols[ci].chart === undefined && page === 0 && spec.chartW) { ci = 0; used = 0; }
       if (!b.chart) skipChartCol();
@@ -206,7 +227,7 @@
     var day = S.days[iso], out = [];
     L.sheets(S, iso).forEach(function (sheet) {
       /* one station chart a page: the first with the other cards, each further one (lunch) on its own */
-      var all = blocksOf(sheet, colorOf), charts = all.filter(function (b) { return b.chart; });
+      var all = withServices(sheet, blocksOf(sheet, colorOf)), charts = all.filter(function (b) { return b.chart; });
       var parts = charts.length > 1 ? charts.map(function (c, i) { return i ? [c] : [c].concat(all.filter(function (b) { return !b.chart; })); }) : [all];
       var pages = [];
       parts.forEach(function (blocks) {
@@ -255,7 +276,14 @@
     return tw;
   }
 
+  function drawSection(o, b, pc) {
+    var k = pc.k, s = k.s, y = pc.y + pc.h * 0.62;
+    o.push({ t: 'text', x: pc.x, y: y, s: s * 1.05, f: 'InterBold', c: NAVY, v: b.section, cs: 0.8, kind: 'section' });
+    o.push({ t: 'text', x: pc.x + pc.w, y: y, s: s * 0.7, f: 'InterSemi', c: MUTED, v: b.count + (b.count === 1 ? ' person' : ' people'), a: 'right' });
+    o.push({ t: 'line', x1: pc.x, y1: pc.y + pc.h - 0.4, x2: pc.x + pc.w, y2: pc.y + pc.h - 0.4, c: NAVY, lw: 0.6 });
+  }
   function drawPiece(o, b, pc, meas) {
+    if (b.section) return drawSection(o, b, pc);
     var k = pc.k, x = pc.x, y = pc.y, w = pc.w, s = k.s, pad = k.pad, hd = pc.head;
     /* header card */
     o.push({ t: 'rect', x: x, y: y, w: w, h: hd.h, r: 1.2, fill: CARD });

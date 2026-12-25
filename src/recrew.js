@@ -151,7 +151,7 @@
       blocks: [], entries: [], warnings: [], sheets: [sheet], hiddenSheets: [], skippedServices: [], recrew: true };
     groups(X, iso).forEach(function (g, gi) {
       var key = 'rc|' + g.duty.id;
-      var b = { key: key, sheet: sheet, sheetIdx: 0, band: 0, row: gi * 10, title: g.duty.name + ' ' + rangesText(g.hdr), subs: [], leads: [], n: 0 };
+      var b = { key: key, sheet: sheet, sheetIdx: 0, band: 0, row: gi * 10, title: g.duty.name + ' ' + rangesText(g.hdr), subs: [], leads: [], n: 0, color: gi % 10 };
       var leads = g.as.filter(function (a) { return a.lead; }), crew = g.as.filter(function (a) { return !a.lead; });
       crew.sort(function (x, y) { return ((x.ranges[0] || [0])[0] - (y.ranges[0] || [0])[0]) || X.crew[x.crew].name.localeCompare(X.crew[y.crew].name); });
       leads.concat(crew).forEach(function (a, i) {
