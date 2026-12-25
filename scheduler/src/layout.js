@@ -34,9 +34,9 @@
       var hdr = dr.length ? dr : as[0].ranges;
       var leads = as.filter(function (a) { return a.lead; }), crew = as.filter(function (a) { return !a.lead; });
       crew.sort(function (x, y) { return (x.ranges[0] ? x.ranges[0][0] : 0) - (y.ranges[0] ? y.ranges[0][0] : 0) || S.crew[x.crew].name.localeCompare(S.crew[y.crew].name); });
-      var g = { start: hdr.length ? hdr[0][0] : 1e9, service: serviceOf(d.name, hdr), order: d.order || 0, duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
-        leads: leads.map(function (a) { var x = parts(S, a, hdr); return { text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }),
-        rows: crew.map(function (a, i) { var x = parts(S, a, hdr); return { n: i + 1, text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra }; }) };
+      var g = { start: hdr.length ? hdr[0][0] : 1e9, ranges: hdr, order: d.order || 0, duty: d.id, header: d.name + ' ' + T.rangesText(hdr), name: d.name, hours: T.rangesText(hdr), count: as.length, half: d.half || 0,
+        leads: leads.map(function (a) { var x = parts(S, a, hdr); return { text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra, sv: services(a.ranges) }; }),
+        rows: crew.map(function (a, i) { var x = parts(S, a, hdr); return { n: i + 1, text: entryText(S, a, hdr), assign: a.id, name: x.name, extra: x.extra, sv: services(a.ranges) }; }) };
       g.lines = 1 + g.leads.length + g.rows.length + 1;
       var ch = d.stations && (S.stations || []).length ? M.chart(S, iso, d.id) : null;
       /* the chart is used once someone has a station; until then the duty prints as a plain group */
@@ -70,12 +70,19 @@
         halves: halves, lines: Math.max(lines(halves[0]), lines(halves[1])) };
     });
   }
-  /* breakfast or lunch, for the W.F.M page: the name says so ("LUNCH W.F.M", "BREAKFAST HC ON DUTY"), else the start
-     time (before 11:00 is breakfast) */
-  function serviceOf(name, rs) {
-    if (/\blunch\b/i.test(name)) return 'lunch';
-    if (/break\s*-?\s*fast|\bb'?\/?fast\b/i.test(name)) return 'breakfast';
-    return rs && rs.length && rs[0][0] < 11 * 60 ? 'breakfast' : 'lunch';
+  /* the services a stretch of work covers, by its hours alone (the same rule as Crew Assigner): breakfast when at
+     least 30 minutes fall in 06:00-10:30, lunch when more than an hour falls in 11:30-15:00. "09:30-11:00 & 11:30-15:00"
+     is both. Hours that touch neither go by their start (before 11:00 is breakfast). */
+  var BREAKFAST = [6 * 60, 10 * 60 + 30], LUNCH = [11 * 60 + 30, 15 * 60];
+  function hits(r, sv) {
+    var w = sv === 'breakfast' ? BREAKFAST : LUNCH, o = Math.min(r[1], w[1]) - Math.max(r[0], w[0]);
+    return sv === 'breakfast' ? o >= 30 : o > 60;
+  }
+  function services(rs) {
+    var o = {};
+    (rs || []).forEach(function (r) { if (hits(r, 'breakfast')) o.breakfast = true; if (hits(r, 'lunch')) o.lunch = true; });
+    if (!o.breakfast && !o.lunch) o[rs && rs.length && rs[0][0] < 11 * 60 ? 'breakfast' : 'lunch'] = true;
+    return o;
   }
   function byStart(a, b) { return a.start - b.start || a.order - b.order; }
   function lines(gs) { return gs.reduce(function (s, g) { return s + g.lines; }, 0); }
@@ -176,7 +183,7 @@
     return wb;
   }
 
-  var api = { serviceOf: serviceOf, byStart: byStart, sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
+  var api = { services: services, hits: hits, byStart: byStart, sheets: sheets, toWorkbook: toWorkbook, sheetName: sheetName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.RS = root.RS || {}; root.RS.layout = api; }
 })(typeof window !== 'undefined' ? window : this);

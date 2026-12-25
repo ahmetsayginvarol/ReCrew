@@ -75,19 +75,35 @@ test('printed station chart: ST | waiter | tables | junior waiter; crew without 
   assert.ok(pg.ops.some(o => o.t === 'text' && o.v === '2 people'), 'only the placed two are counted');
 });
 
-test('the W.F.M page in two parts: breakfast, then lunch from a column of its own', () => {
-  assert.strictEqual(L.serviceOf('LUNCH W.F.M', [[570, 660], [690, 960]]), 'lunch');
-  assert.strictEqual(L.serviceOf('BREAKFAST HC ON DUTY', [[330, 690]]), 'breakfast');
-  assert.strictEqual(L.serviceOf('TEA TIME HC ON DUTY', [[390, 660], [900, 960]]), 'breakfast', 'by its start');
-  assert.strictEqual(L.serviceOf('HC SERVICE', [[690, 810]]), 'lunch');
+test('the W.F.M page in two parts by each person\'s hours: breakfast, then lunch from a column of its own', () => {
+  const sv = rs => Object.keys(L.services(rs)).sort().join('+');
+  assert.strictEqual(sv([[570, 660], [690, 900]]), 'breakfast+lunch', '09:30-11:00 & 11:30-15:00');
+  assert.strictEqual(sv([[330, 690]]), 'breakfast', '05:30-11:30');
+  assert.strictEqual(sv([[390, 660], [900, 960]]), 'breakfast', 'tea time 06:30-11:00 & 15:00-16:00');
+  assert.strictEqual(sv([[690, 810]]), 'lunch', '11:30-13:30');
+  assert.strictEqual(sv([[960, 1020]]), 'lunch', 'nothing in either: by its start');
   const { S, iso } = day();
+  /* one LUNCH W.F.M person works lunch only */
+  const lw = M.dutyList(S).find(d => d.name === 'LUNCH W.F.M').id;
+  const late = S.days[iso].assigns.find(a => a.duty === lw); late.ranges = [[720, 900]];
   const pg = PDF.layout(S, iso, { doc: new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }) }).find(p => p.sheet === 'WFM');
   const sec = pg.ops.filter(o => o.kind === 'section');
   assert.deepStrictEqual(sec.map(o => o.v), ['BREAKFAST', 'LUNCH']);
   assert.ok(sec[1].x > sec[0].x, 'lunch in a column of its own');
-  const card = n => pg.ops.find(o => o.t === 'text' && (o.full === n || o.v === n));
-  for (const n of ['BREAKFAST HC ON DUTY', 'TEA TIME HC ON DUTY']) assert.ok(card(n).x < sec[1].x, n + ' under breakfast');
-  for (const n of ['LUNCH W.F.M', 'HC SERVICE']) assert.ok(card(n).x >= sec[1].x, n + ' under lunch');
+  const side = o => (o.x < sec[1].x ? 'B' : 'L');
+  const heads = n => pg.ops.filter(o => o.t === 'text' && (o.full === n || o.v === n)).map(side).sort().join('');
+  assert.strictEqual(heads('BREAKFAST HC ON DUTY'), 'B');
+  assert.strictEqual(heads('TEA TIME HC ON DUTY'), 'B');
+  assert.strictEqual(heads('LUNCH W.F.M'), 'BL', 'in both parts');
+  assert.strictEqual(heads('HC SERVICE'), 'L');
+  /* each part shows the hours of its own service */
+  assert.ok(pg.ops.some(o => o.v === '09:30-11:00' && side(o) === 'B'));
+  assert.ok(pg.ops.some(o => o.v === '11:30-16:00' && side(o) === 'L'));
+  assert.ok(pg.ops.some(o => o.v === '06:30-11:00 & 15:00-16:00' && side(o) === 'B'), 'hours in neither service stay');
+  const names = n => pg.ops.filter(o => o.kind === 'name' && o.full === n).map(side).sort().join('');
+  const other = S.days[iso].assigns.find(a => a.duty === lw && a !== late);
+  assert.strictEqual(names(S.crew[other.crew].name), 'BL');
+  assert.strictEqual(names(S.crew[late.crew].name), 'L', 'lunch hours only: lunch only');
   /* the other pages have no such parts */
   assert.ok(!PDF.layout(S, iso, { doc: new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' }) }).filter(p => p.sheet !== 'WFM').some(p => p.ops.some(o => o.kind === 'section')));
 });

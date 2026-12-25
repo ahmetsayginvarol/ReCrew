@@ -50,7 +50,7 @@
     /* station charts first; on the W.F.M and Others pages the duties run from the earliest to the latest */
     gs.sort(function (a, b) { return (b.chart ? 1 : 0) - (a.chart ? 1 : 0) || (sheet.sheet !== 'MDR' && a.start !== undefined ? L.byStart(a, b) : 0); });
     return gs.map(function (g) {
-      var b = { duty: g.duty, name: g.name, hours: g.hours, count: g.count, color: colorOf(g.duty), chart: !!g.chart, service: g.service, rows: [] };
+      var b = { duty: g.duty, name: g.name, hours: g.hours, ranges: g.ranges, count: g.count, color: colorOf(g.duty), chart: !!g.chart, rows: [] };
       if (g.chart) {
         if (g.leadParts.length) b.rows.push({ type: 'leads', people: g.leadParts });
         b.rows.push({ type: 'sthead' });
@@ -60,19 +60,29 @@
           b.rows.push({ type: 'st', label: x.label, tables: x.tables, tint: x.tint, closed: x.closed, people: x.parts });
         });
       } else {
-        g.leads.forEach(function (x) { b.rows.push({ type: 'lead', name: x.name, extra: x.extra }); });
-        g.rows.forEach(function (x) { b.rows.push({ type: 'row', n: x.n, name: x.name, extra: x.extra }); });
+        g.leads.forEach(function (x) { b.rows.push({ type: 'lead', name: x.name, extra: x.extra, sv: x.sv }); });
+        g.rows.forEach(function (x) { b.rows.push({ type: 'row', n: x.n, name: x.name, extra: x.extra, sv: x.sv }); });
       }
       return b;
     });
   }
 
-  /* the W.F.M page in two parts, breakfast then lunch, each under its own heading; lunch starts a column of its own */
+  /* the W.F.M page in two parts, breakfast then lunch, each under its own heading; lunch starts a column of its own.
+     Everyone is listed under each service their own hours cover ("09:30-11:00 & 11:30-15:00": both); a duty's card
+     shows the part of its hours that falls in that service. */
   function withServices(sheet, blocks) {
     if (sheet.sheet !== 'WFM') return blocks;
     var out = [];
     [['breakfast', 'BREAKFAST'], ['lunch', 'LUNCH']].forEach(function (sv) {
-      var bs = blocks.filter(function (b) { return (b.service || 'lunch') === sv[0]; });
+      var bs = [];
+      blocks.forEach(function (b) {
+        if (b.chart) return;
+        var rows = b.rows.filter(function (r) { return r.sv && r.sv[sv[0]]; });
+        if (!rows.length) return;
+        var n = 0, mine = (b.ranges || []).filter(function (r) { return L.hits(r, sv[0]) || (!L.hits(r, 'breakfast') && !L.hits(r, 'lunch')); });   /* tea time 15:00-16:00 stays */
+        rows = rows.map(function (r) { return r.type === 'row' ? Object.assign({}, r, { n: ++n }) : r; });
+        bs.push(Object.assign({}, b, { rows: rows, count: rows.length, hours: mine.length ? T.rangesText(mine) : b.hours }));
+      });
       if (!bs.length) return;
       out.push({ section: sv[1], count: bs.reduce(function (n, b) { return n + b.count; }, 0), rows: [] });
       out = out.concat(bs);
