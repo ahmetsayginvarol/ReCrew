@@ -166,6 +166,12 @@
       if (d.target.turn === undefined) d.target.turn = d.target.port || 0;
       if (!d.on) d.on = onFrom(d.ranges);
     });
+    /* a board or dinner that ended at 00:00 was saved as ending before it starts: 00:00 is midnight */
+    var V = S.settings.view, Dn = S.settings.dinner;
+    if (V && V.to === 0) V.to = 1440;
+    if (V && V.to - V.from < 180) { V.from = 5 * 60; V.to = 23 * 60 + 30; }
+    if (Dn && Dn.to === 0) Dn.to = 1440;
+    if (Dn && Dn.to <= Dn.from) { Dn.from = 16 * 60 + 40; Dn.to = 23 * 60; }
     /* a third page, Others (Dec 2026): what is not W.F.M related leaves the W.F.M page, once */
     if (!S.othersSheet) {
       S.settings.sheets = S.settings.sheets || {};

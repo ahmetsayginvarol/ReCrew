@@ -103,3 +103,14 @@ test('duties new to the templates keep the order they have in the imported file'
   assert.strictEqual(names.indexOf('LATE LUNCH'), names.indexOf('LUNCH MDR') + 1, names.join());
   assert.deepStrictEqual(M.dutyList(S).map(d => d.order), names.map((n, i) => i));
 });
+
+test('a board or dinner saved as ending at 00:00 is read as ending at midnight', () => {
+  const S = M.empty();
+  S.settings.view.to = 0; S.settings.dinner.to = 0;
+  M.upgrade(S);
+  assert.strictEqual(S.settings.view.to, 1440);
+  assert.strictEqual(S.settings.dinner.to, 1440);
+  const S2 = M.empty(); S2.settings.view = { from: 600, to: 300 };
+  M.upgrade(S2);
+  assert.deepStrictEqual(S2.settings.view, { from: 300, to: 1410 }, 'back to the usual board');
+});

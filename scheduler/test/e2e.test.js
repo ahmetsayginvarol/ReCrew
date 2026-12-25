@@ -764,4 +764,36 @@ test('panels: drag the dividers to resize the crew list and the checks; kept aft
   assert.strictEqual(await w('#side'), side0); assert.strictEqual(await w('#issues'), iss0);
 });
 
+test('rules: a board ending at 00:00 runs to midnight; an end before the start is refused', async () => {
+  await page.click('[data-tab="rules"]');
+  await page.fill('#bTo', '00:00'); await page.dispatchEvent('#bTo', 'change');
+  let S = await state();
+  assert.strictEqual(S.settings.view.to, 1440);
+  assert.strictEqual(await page.inputValue('#bTo'), '00:00');
+  await page.click('[data-tab="board"]');
+  await page.fill('#dayPick', '2026-12-06'); await page.dispatchEvent('#dayPick', 'change');
+  await page.waitForSelector('#gantt .bar.dinner', { state: 'attached' });
+  /* every bar inside the timeline, with a width */
+  const bad = await page.locator('#gantt .bar').evaluateAll(els => els.filter(b => { const t = b.parentNode.getBoundingClientRect(), r = b.getBoundingClientRect(); return r.width <= 0 || r.left < t.left - 1 || r.right > t.right + 1; }).length);
+  assert.strictEqual(bad, 0);
+  await page.screenshot({ path: path.join(SHOTS, 'board-midnight.png') });
+  const ticks = await page.locator('#gantt .axis span, #gantt .tick').allInnerTexts();
+  assert.ok(ticks.length === 0 || ticks.includes('23'), ticks.join(','));
+  /* an end before the start, and a dinner ending at 00:00 */
+  await page.click('[data-tab="rules"]');
+  await page.fill('#bTo', '03:00'); await page.dispatchEvent('#bTo', 'change');
+  S = await state();
+  assert.strictEqual(S.settings.view.to, 1440, 'refused');
+  assert.strictEqual(await page.inputValue('#bTo'), '00:00', 'the field shows what is kept');
+  await page.fill('#dTo', '00:00'); await page.dispatchEvent('#dTo', 'change');
+  S = await state();
+  assert.strictEqual(S.settings.dinner.to, 1440);
+  /* back to the usual */
+  await page.fill('#dTo', '23:00'); await page.dispatchEvent('#dTo', 'change');
+  await page.fill('#bTo', '23:30'); await page.dispatchEvent('#bTo', 'change');
+  S = await state();
+  assert.strictEqual(S.settings.view.to, 1410); assert.strictEqual(S.settings.dinner.to, 1380);
+  await page.click('[data-tab="board"]');
+});
+
 test('no script errors', () => { assert.deepStrictEqual(errors, []); });

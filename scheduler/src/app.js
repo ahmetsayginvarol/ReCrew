@@ -1408,6 +1408,7 @@
       var looser = el.id === 'rMax' ? val > +mlc : val < +mlc;
       if (looser) { toast('That is below the MLC minimum. Kept at ' + mlc + ' h.'); el.value = mlc; val = +mlc; }
     }
+    var bad = '';
     change(function () {
       if (el.id === 'rDaily') r.daily = Math.round(val * 60);
       else if (el.id === 'rWeekly') r.weekly = Math.round(val * 60);
@@ -1418,10 +1419,18 @@
       else if (el.id === 'bSnap') S.settings.snap = +el.value;
       else {
         var m = clockOf(el.value); if (m === null) { toast('Write the time like 16:40.'); return; }
-        if (el.id === 'dFrom') S.settings.dinner.from = m; else if (el.id === 'dTo') S.settings.dinner.to = m;
-        else if (el.id === 'bFrom') S.settings.view.from = m; else if (el.id === 'bTo') S.settings.view.to = m;
+        /* an end at 00:00 is midnight, the end of the day */
+        if ((el.id === 'dTo' || el.id === 'bTo') && m === 0) m = 1440;
+        var din = S.settings.dinner, v = S.settings.view;
+        var nf = el.id === 'bFrom' ? m : v.from, nt = el.id === 'bTo' ? m : v.to;
+        var df = el.id === 'dFrom' ? m : din.from, dt = el.id === 'dTo' ? m : din.to;
+        if (nt - nf < 3 * 60) { bad = 'The board must end at least 3 hours after it starts (' + T.fmt(nf) + '). 00:00 as the end means midnight.'; return; }
+        if (dt <= df) { bad = 'Dinner must end after it starts (' + T.fmt(df) + '). 00:00 as the end means midnight.'; return; }
+        if (el.id === 'dFrom') din.from = m; else if (el.id === 'dTo') din.to = m;
+        else if (el.id === 'bFrom') v.from = m; else if (el.id === 'bTo') v.to = m;
       }
     });
+    if (bad) { toast(bad, 7000); render(); }
   }
 
   /* ---------------- events ---------------- */
