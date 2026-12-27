@@ -333,7 +333,7 @@
 
   function crewStatus(p) {
     var av = M.available(S, p, ui.iso);
-    if (!av.ok) return { ok: false, tag: { dayoff: 'day off', notyet: 'signs on ' + T.dateText(p.signOn), signedoff: 'signed off', left: 'left the list' }[av.why] || av.why };
+    if (!av.ok) return { ok: false, tag: { incharge: 'in charge', dayoff: 'day off', notyet: 'signs on ' + T.dateText(p.signOn), signedoff: 'signed off', left: 'left the list' }[av.why] || av.why };
     if (p.signOff && p.signOff <= T.addDays(ui.iso, 6)) return { ok: true, tag: 'off ' + T.dateText(p.signOff), warn: true };
     return { ok: true };
   }
@@ -346,8 +346,12 @@
     var list = M.crewList(S).filter(function (p) { return !q || N.key(p.name).indexOf(q) >= 0 || p.name.toLowerCase().indexOf(sq) >= 0 || (sq.length > 2 && skillsOf(p).some(function (n) { return n.toLowerCase().indexOf(sq) >= 0; })); });
     var pos = renderPosFilter();
     if (pos) list = list.filter(function (p) { return posOf(p) === pos; });
+    /* crew in charge of a venue: in their own group at the bottom, not on the schedule */
+    var ic = list.filter(function (p) { return p.inCharge; });
+    list = list.filter(function (p) { return !p.inCharge; });
     if (ui.onlyFree) list = list.filter(function (p) { return !on[p.id]; });
     list.sort(function (a, b) { return (crewStatus(a).ok ? 0 : 1) - (crewStatus(b).ok ? 0 : 1) || a.name.localeCompare(b.name); });
+    ic.sort(function (a, b) { return a.name.localeCompare(b.name); });
     var item = function (p) {
       var st = crewStatus(p);
       return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '') + (skillsOf(p).length ? '\nSkills: ' + skillsOf(p).join(', ') : '')) + '">' +
@@ -362,7 +366,12 @@
         if (ps.length) html += '<div class="crewsec" data-sec="' + (g[0] || 'other') + '">' + g[1] + ' <span>' + ps.length + '</span></div>' + ps.map(item).join('');
       });
     } else html = list.map(item).join('');
-    $('#crewList').innerHTML = list.length ? html : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
+    if (ic.length) html += '<div class="crewsec ic" data-sec="incharge">Crew in charge <span>' + ic.length + '</span></div>' + ic.map(function (p) {
+      return '<div class="crew na ic" draggable="false" data-crew="' + p.id + '" title="' + esc(p.name + ' is crew in charge' + (p.inChargeOf ? ' of ' + p.inChargeOf : '') + ': not on this schedule. Click for the crew card.') + '">' +
+        '<div class="nm">' + esc(p.name) + '<div class="pos">' + esc((p.inChargeOf ? 'In charge · ' + p.inChargeOf : 'In charge') + (p.position ? ' · ' + p.position : '')) + '</div></div></div>';
+    }).join('');
+    var any = list.length + ic.length;
+    $('#crewList').innerHTML = any ? html : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
     renderPickBar();
   }
 
@@ -826,6 +835,9 @@
     var profHtml = '<div class="two">' + PROFILE.map(function (f) {
       return '<div><label class="f" for="cp_' + f[0] + '">' + f[1] + (own[f[0]] ? ' <span class="tag" title="Edited here: the master list does not change it">✎ kept</span>' : '') + '</label><input type="' + (f[2] || 'text') + '" id="cp_' + f[0] + '" value="' + esc(p[f[0]] || '') + '"></div>';
     }).join('') + '</div>' +
+      '<div class="icbox"><label class="f"><input type="checkbox" id="cpIc"' + (p.inCharge ? ' checked' : '') + '> <b>Crew in charge</b> of a venue: not on this schedule</label>' +
+      '<input type="text" id="cpIcOf" placeholder="In charge of, e.g. Crown Grill, Sabatini\'s, Vines" value="' + esc(p.inChargeOf || '') + '"' + (p.inCharge ? '' : ' disabled') + '>' +
+      '<small class="muted">They go to the CREW IN CHARGE group in the crew list and on the printed crew list, and are taken off the duties from ' + esc(T.dateText(ui.iso)) + ' on.</small></div>' +
       '<label class="f"><input type="checkbox" id="cpDin"' + (p.dinner === false ? '' : ' checked') + '> Works dinner as usual (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
       '<label class="f">Days off</label><div class="chips" id="cpOffs">' + offs.map(function (x) { return '<span class="chip">' + esc(T.dateText(x, true)) + '<button type="button" data-dlg="rmoff:' + x + '" aria-label="Remove">×</button></span>'; }).join('') +
       '<input type="date" id="cpAddOff" title="Add a day off" style="height:28px;border:1px solid var(--line);border-radius:6px"></div>' +
@@ -887,6 +899,8 @@
         var skOn = $$('#dlg input[data-skill]').filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-skill'); });
         var skNew = $$('#dlg input[data-newskill]').filter(function (x) { return x.checked; }).map(function (x) { return [x.getAttribute('data-newskill'), x.getAttribute('data-group')]; });
         var addOff = $('#cpAddOff').value, notes = $('#cpNotes').value, dinner = $('#cpDin').checked;
+        var icOn = $('#cpIc').checked, icOf = $('#cpIcOf').value.trim(), icWas = !!S.crew[cid].inCharge, icOut = null;
+        if (icOn && !icOf) { toast('Write what they are in charge of (the venue).'); $('#cpIcOf').focus(); return; }
         var din = $('#cdDin') ? $('#cdDin').value : null, offToday = $('#cdOff') ? $('#cdOff').checked : null, add = $('#cdAdd') ? $('#cdAdd').value : '';
         closeDlg();
         change(function () {
@@ -899,6 +913,7 @@
             if (q.fromList) { q.own = q.own || {}; q.own[k] = true; }
           });
           q.dinner = dinner; q.notes = notes;
+          if (icOn !== icWas || (icOn && icOf !== (q.inChargeOf || ''))) icOut = M.setInCharge(S, cid, icOn, icOf, ui.iso);
           skNew.forEach(function (x) { var k = M.addSkill(S, x[0], x[1]); if (k && skOn.indexOf(k.id) < 0) skOn.push(k.id); });
           /* in the list's order */
           q.skills = (S.skills || []).map(function (k) { return k.id; }).filter(function (k) { return skOn.indexOf(k) >= 0; });
@@ -907,7 +922,9 @@
           q.daysOff = ol.sort();
           if (din !== null) { var dd = day(); dd.dinner = dd.dinner || {}; if (din === 'default') delete dd.dinner[cid]; else dd.dinner[cid] = din === 'yes'; }
         });
-        if (add) addSecond(cid, add); else toast('Saved.');
+        if (icOut && icOn && !icWas) toast(name(cid) + ' is now crew in charge of ' + icOf + '.' + (icOut.days.length ? ' Taken off the schedule on ' + icOut.days.length + ' day' + (icOut.days.length > 1 ? 's' : '') + ' (Undo puts them back).' : ''), 6500);
+        else if (icWas && !icOn) toast(name(cid) + ' is back on the schedule.');
+        else if (add && !icOn) addSecond(cid, add); else toast('Saved.');
       });
     $('#dlg').classList.add('wide');
   }
@@ -1260,6 +1277,7 @@
       '<table class="grid"><thead><tr><th>Name</th><th>Position</th><th>No.</th><th>Sign on</th><th>Sign off</th><th>Dinner</th><th>Skills</th><th>Days off</th><th>Notes</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
         var st = p.active === false ? '<span class="tag bad">left</span>' : !p.fromList ? '<span class="tag warn">not on list</span>' : '';
+        if (p.inCharge) st += ' <span class="tag ic" title="Not on this schedule">in charge' + (p.inChargeOf ? ' · ' + esc(p.inChargeOf) : '') + '</span>';
         return '<tr data-crew="' + p.id + '"><td><button type="button" class="link name" data-card="' + p.id + '" title="Open the crew card">' + esc(p.name) + '</button> ' + st + ((p.aliases || []).length ? '<br><span class="muted" style="font-size:11.5px" title="' + esc(p.aliases.join(' / ')) + '">' + p.aliases.length + ' other spelling' + (p.aliases.length > 1 ? 's' : '') + ' known</span>' : '') + '</td>' +
           '<td>' + esc(p.position || '') + '<br><span class="muted" style="font-size:11.5px">' + esc(p.department || '') + '</span></td><td>' + esc(p.empNo || '') + '</td>' +
           '<td>' + (p.signOn ? esc(T.dateText(p.signOn, true)) : '') + '</td><td>' + (p.signOff ? esc(T.dateText(p.signOff, true)) : '') + '</td>' +
@@ -1578,6 +1596,7 @@
       change(function () { delete S.duties[did]; M.dutyList(S).forEach(function (x, k) { x.order = k; }); }); return;
     }
     if (t.hasAttribute('data-crew') && t.classList.contains('crew')) {
+      if (t.classList.contains('ic')) return openCard(t.getAttribute('data-crew'), 'profile');
       if (t.classList.contains('na')) { toast(name(t.getAttribute('data-crew')) + ' is not available on this day.'); return; }
       var ck = t.getAttribute('data-crew'), several = e.ctrlKey || e.metaKey || e.shiftKey || ui.multi;
       if (several) {
@@ -1753,6 +1772,7 @@
       g.addEventListener('pointerup', onBarUp);
       g.addEventListener('pointercancel', function () { drag = null; render(); });
       $('#dlg').addEventListener('cancel', function () { dlgHandler = null; });
+      document.addEventListener('change', function (e) { if (e.target.id === 'cpIc') { var f = $('#cpIcOf'); f.disabled = !e.target.checked; if (e.target.checked) f.focus(); } });
       $('#dlgForm').addEventListener('submit', function (e) { e.preventDefault(); if (dlgHandler) dlgHandler('ok'); });   /* Enter in a field */
       document.addEventListener('keydown', function (e) {
         var tk = e.target && e.target.classList && e.target.classList.contains('tm');

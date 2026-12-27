@@ -210,9 +210,24 @@
     if (!h || (h[0] === S.settings.dinner.from && h[1] === S.settings.dinner.to)) delete day.dinnerHours[crewId];
     else day.dinnerHours[crewId] = [h[0], h[1]];
   }
+  /* crew in charge of a venue: off this schedule from a day on (their duties from then on come off) */
+  function setInCharge(S, crewId, on, venue, fromIso) {
+    var p = S.crew[crewId], out = { days: [] }; if (!p) return out;
+    p.inCharge = !!on; p.inChargeOf = on ? String(venue || '').trim() : (p.inChargeOf || '');
+    if (!on) return out;
+    Object.keys(S.days).forEach(function (iso) {
+      if (fromIso && iso < fromIso) return;
+      var day = S.days[iso], n = day.assigns.length;
+      day.assigns = day.assigns.filter(function (a) { return a.crew !== crewId; });
+      if (day.assigns.length < n) { out.days.push(iso); tidyStations(S, iso); }
+    });
+    return out;
+  }
   function available(S, p, iso) {
     if (!p) return { ok: false, why: 'unknown' };
     if (p.active === false && p.fromList) return { ok: false, why: 'left' };
+    /* crew in charge of a venue are not on this schedule */
+    if (p.inCharge) return { ok: false, why: 'incharge' };
     if (p.signOn && iso < p.signOn) return { ok: false, why: 'notyet' };
     if (p.signOff && iso > p.signOff) return { ok: false, why: 'signedoff' };
     if ((p.daysOff || []).indexOf(iso) >= 0) return { ok: false, why: 'dayoff' };
@@ -425,7 +440,7 @@
       var p = S.crew[cid], name = p ? p.name : '(unknown person)';
       var av = available(S, p, iso);
       if (!av.ok) {
-        var txt = { unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
+        var txt = { incharge: 'is crew in charge' + (p && p.inChargeOf ? ' of ' + p.inChargeOf : '') + ' and not on this schedule', unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
         out.push({ rule: av.why, sev: 'hard', crew: cid, text: name + ' ' + txt + '.', assign: people[cid][0].id });
       }
       /* two places at once, dinner included */
@@ -679,7 +694,7 @@
     });
   }
 
-  var api = { SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { setInCharge: setInCharge, SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };

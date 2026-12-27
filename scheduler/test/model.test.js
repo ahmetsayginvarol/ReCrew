@@ -114,3 +114,24 @@ test('a board or dinner saved as ending at 00:00 is read as ending at midnight',
   M.upgrade(S2);
   assert.deepStrictEqual(S2.settings.view, { from: 300, to: 1410 }, 'back to the usual board');
 });
+
+test('crew in charge of a venue: off the schedule from a day on, their duties from then on taken off', () => {
+  const S = M.empty();
+  S.crew.a = { id: 'a', name: 'Lead, Ana', position: 'Head Waiter', fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
+  S.crew.b = { id: 'b', name: 'Other, Bo', position: 'Waiter', fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
+  const bd = M.dutyList(S).find(d => d.name === 'BREAKFAST MDR').id;
+  for (const iso of ['2026-12-05', '2026-12-06', '2026-12-07']) { M.newDay(S, iso, 'sea', ''); M.addAssign(S, iso, 'a', bd); M.addAssign(S, iso, 'b', bd); }
+  M.place(S, '2026-12-07', bd, S.stations[0].id, 0, 'a');
+  const out = M.setInCharge(S, 'a', true, 'Crown Grill', '2026-12-06');
+  assert.deepStrictEqual(out.days, ['2026-12-06', '2026-12-07']);
+  assert.ok(S.days['2026-12-05'].assigns.some(a => a.crew === 'a'), 'days before stay as they were');
+  assert.ok(!S.days['2026-12-07'].assigns.some(a => a.crew === 'a'));
+  assert.ok(!(S.days['2026-12-07'].stations[bd][S.stations[0].id].crew || []).includes('a'), 'off the station too');
+  assert.deepStrictEqual(M.available(S, S.crew.a, '2026-12-08'), { ok: false, why: 'incharge' });
+  assert.strictEqual(S.crew.a.inChargeOf, 'Crown Grill');
+  const r = M.assignMany(S, '2026-12-06', ['a', 'b'], bd);
+  assert.deepStrictEqual(r.skipped.map(x => x.why), ['incharge', 'already']);
+  M.setInCharge(S, 'a', false);
+  assert.ok(M.available(S, S.crew.a, '2026-12-08').ok, 'back on the schedule');
+  assert.strictEqual(S.crew.a.inChargeOf, 'Crown Grill', 'the venue is remembered');
+});

@@ -807,6 +807,45 @@ test('board: a duty line jumps to its people on the timeline, or shows its card 
   await page.click('[data-tab="board"]');
 });
 
+test('crew in charge: ticked on the crew card, they leave the board and go to their own group', async () => {
+  await page.click('[data-tab="board"]');
+  await page.fill('#dayPick', '2026-12-06'); await page.dispatchEvent('#dayPick', 'change');
+  await page.waitForSelector('#gantt .bar');
+  let S = await state();
+  const a0 = S.days['2026-12-06'].assigns[0], cid = a0.crew, nm = S.crew[cid].name;
+  await page.click('[data-tab="roster"]'); await page.click('#tab-roster [data-card="' + cid + '"]:not([data-cardtab])');
+  await page.waitForSelector('#dlg[open] #cpIc');
+  assert.ok(await page.isDisabled('#cpIcOf'), 'the venue waits for the tick');
+  await page.check('#cpIc');
+  await page.locator('#dlg').screenshot({ path: path.join(SHOTS, 'incharge-card.png') });
+  await dlgButton('Save');
+  assert.ok(await page.locator('#dlg[open]').count(), 'a venue is needed');
+  await page.fill('#cpIcOf', 'Crown Grill');
+  await dlgButton('Save');
+  S = await state();
+  assert.strictEqual(S.crew[cid].inCharge, true); assert.strictEqual(S.crew[cid].inChargeOf, 'Crown Grill');
+  assert.ok(!S.days['2026-12-06'].assigns.some(a => a.crew === cid), 'off the board');
+  await page.click('[data-tab="board"]');
+  const sec = page.locator('#crewList .crewsec[data-sec="incharge"]');
+  assert.strictEqual(await sec.count(), 1);
+  const row = page.locator('#crewList .crew.ic[data-crew="' + cid + '"]');
+  assert.ok((await row.innerText()).includes('Crown Grill'));
+  assert.strictEqual(await row.getAttribute('draggable'), 'false');
+  await row.scrollIntoViewIfNeeded();
+  await page.locator('#side').screenshot({ path: path.join(SHOTS, 'incharge-list.png') });
+  /* clicking them opens the card; unticking puts them back */
+  await row.click();
+  await page.waitForSelector('#dlg[open] #cpIc');
+  await page.uncheck('#cpIc'); await dlgButton('Save');
+  S = await state();
+  assert.strictEqual(S.crew[cid].inCharge, false);
+  assert.strictEqual(await page.locator('#crewList .crew.ic').count(), 0);
+  await page.click('#btnUndo'); await page.click('#btnUndo');
+  S = await state();
+  assert.ok(S.days['2026-12-06'].assigns.some(a => a.crew === cid), 'undo puts them back on the board');
+  assert.ok(!S.crew[cid].inCharge, nm);
+});
+
 test('rules: a board ending at 00:00 runs to midnight; an end before the start is refused', async () => {
   await page.click('[data-tab="rules"]');
   await page.fill('#bTo', '00:00'); await page.dispatchEvent('#bTo', 'change');

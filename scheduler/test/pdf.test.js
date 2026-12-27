@@ -85,6 +85,7 @@ test('the crew list: one line a person A-Z with duties, station, hours, a timeli
   const S = day(70, true);
   const lm = M.dutyList(S).find(x => x.name === 'LUNCH MDR').id;
   M.addAssign(S, ISO, 'c2', lm);                         /* a second duty */
+  S.crew.ic = { id: 'ic', name: 'Zed, In Charge', position: 'Head Waiter', inCharge: true, inChargeOf: 'Crown Grill', fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
   S.crew.off = { id: 'off', name: 'Aaron, Day Off', position: 'WTR', fromList: true, active: true, daysOff: [ISO], aliases: [], notes: '' };
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const all = PDF.layout(S, ISO, { doc, pages: { duties: true, crew: true } });
@@ -94,9 +95,14 @@ test('the crew list: one line a person A-Z with duties, station, hours, a timeli
   assert.strictEqual(PDF.layout(S, ISO, { doc, pages: { duties: false, crew: true } }).length, crew.length);
   const ops = crew.flatMap(p => p.ops);
   const names = ops.filter(o => o.kind === 'cname').map(o => o.full);
-  assert.strictEqual(names.length, 71, 'everyone once, the day off too');
-  assert.deepStrictEqual(names, names.slice().sort((a, b) => a.localeCompare(b)), 'A-Z');
+  assert.strictEqual(names.length, 72, 'everyone once, the day off and in charge too');
+  const az = names.slice(0, -1);
+  assert.deepStrictEqual(az, az.slice().sort((a, b) => a.localeCompare(b)), 'A-Z');
   assert.ok(ops.some(o => o.kind === 'off' && o.full === 'Aaron, Day Off' && o.v === 'DAY OFF'));
+  /* crew in charge: under their own heading, at the very end */
+  assert.strictEqual(ops.filter(o => o.kind === 'ichead').length, 1);
+  assert.ok(ops.some(o => o.kind === 'ic' && o.full === 'Zed, In Charge' && /IN CHARGE\s+·\s+CROWN GRILL/.test(o.v)));
+  assert.strictEqual(ops.filter(o => o.kind === 'cname').pop().full, 'Zed, In Charge');
   /* c2: two duties with a station, and bars for both and dinner */
   const n2 = S.crew.c2.name, i2 = ops.findIndex(o => o.kind === 'cname' && o.full === n2);
   const row = ops.slice(i2, ops.findIndex((o, i) => i > i2 && o.kind === 'cname'));
