@@ -103,7 +103,14 @@ test('the crew list: one line a person A-Z with duties, station, hours, a timeli
   const dt = row.filter(o => o.kind === 'duties').map(o => o.full).join(' / ');
   assert.match(dt, /BREAKFAST MDR \d\d:\d\d-\d\d:\d\d · ST \S+/);
   assert.match(dt, /LUNCH MDR/);
-  assert.ok(row.filter(o => o.kind === 'bar').length >= 3, 'two duties and dinner');
+  const bars = row.filter(o => o.kind === 'bar');
+  assert.strictEqual(bars.length, 2, 'a bar for each duty, no dinner');
+  assert.ok(row.some(o => o.kind === 'blabel' && o.full === 'LUNCH MDR'), 'the shift name on its bar');
+  /* the total: the duties' hours only */
+  const bm = M.dutyList(S).find(x => x.name === 'BREAKFAST MDR');
+  const mins = S.days[ISO].assigns.filter(a => a.crew === 'c2').reduce((n, a) => n + a.ranges.reduce((m, r) => m + r[1] - r[0], 0), 0);
+  assert.strictEqual(row.find(o => o.kind === 'total').v, require('../src/time.js').hoursText(mins));
+  assert.ok(bm);
   assert.ok(row.some(o => o.kind === 'total' && /^\d+h/.test(o.v)));
   /* nothing outside the page, no text cut short */
   for (const o of ops) if (o.t === 'text' || o.t === 'rect') { assert.ok(o.x >= 0 && o.x <= 297 && o.y >= 0 && o.y <= 210, JSON.stringify(o)); }

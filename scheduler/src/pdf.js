@@ -249,8 +249,12 @@
         if (a.note) bits.push(a.note.replace(/[()]/g, ''));
         return { text: bits.join(' · '), duty: a.duty, name: du.name, ranges: a.ranges };
       });
-      var din = M.worksDinner(S, cid, iso) ? M.dinnerHours(S, cid, iso) : null;
-      out.push({ cid: cid, name: S.crew[cid].name, pos: S.crew[cid].position || '', duties: duties, dinner: din, mins: M.minutesOn(S, cid, iso) });
+      /* breakfast and lunch only: the duties' hours, time on two duties at once counted once; no dinner */
+      var iv = [].concat.apply([], as.map(function (a) { return a.ranges.map(function (r) { return r.slice(); }); })).sort(function (x, y) { return x[0] - y[0]; });
+      var mins = 0, cur = null;
+      iv.forEach(function (r) { if (cur && r[0] <= cur[1]) cur[1] = Math.max(cur[1], r[1]); else { if (cur) mins += cur[1] - cur[0]; cur = r; } });
+      if (cur) mins += cur[1] - cur[0];
+      out.push({ cid: cid, name: S.crew[cid].name, pos: S.crew[cid].position || '', duties: duties, mins: mins });
     });
     M.crewList(S).forEach(function (p) {
       if (by[p.id]) return;
@@ -273,7 +277,12 @@
   }
   function crewPages(S, iso, opts, meas, colorOf, day) {
     var rows = crewRows(S, iso); if (!rows.length) return [];
-    var v = S.settings.view, top = PAGE.m + HEAD_H, bottom = PAGE.h - PAGE.m - FOOT_H, headH = 7;
+    /* the timeline spans the hours worked this day (whole hours), so the bars are wide enough for their names */
+    var lo = 1e9, hi = 0;
+    rows.forEach(function (r) { r.duties.forEach(function (d) { d.ranges.forEach(function (rg) { lo = Math.min(lo, rg[0]); hi = Math.max(hi, rg[1]); }); }); });
+    var v = lo < hi ? { from: Math.floor(lo / 60) * 60, to: Math.ceil(hi / 60) * 60 } : S.settings.view;
+    if (v.to - v.from < 6 * 60) v.to = Math.min(1440, v.from + 6 * 60);
+    var top = PAGE.m + HEAD_H, bottom = PAGE.h - PAGE.m - FOOT_H, headH = 7;
     var room = bottom - top - headH;
     function kOf(s) { return { s: s, rh: s * PT * 1.85, ds: s * 0.86 }; }
     function paginate(k, g) {
@@ -295,7 +304,7 @@
       var step = g.mm * 60 < 4.2 ? 120 : 60;
       for (var t = Math.ceil(g.from / 60) * 60; t <= g.to; t += 60) {
         var tx = g.tl + (t - g.from) * g.mm;
-        if ((t / 60) % (step / 60) === 0 && t < g.to) o.push({ t: 'text', x: tx, y: hy, s: hs, f: 'InterSemi', c: MUTED, v: T.fmt(t).slice(0, 2), a: 'center' });
+        if ((t / 60) % (step / 60) === 0) o.push({ t: 'text', x: tx, y: hy, s: hs, f: 'InterSemi', c: MUTED, v: T.fmt(t).slice(0, 2), a: 'center' });
       }
       o.push({ t: 'line', x1: PAGE.m, y1: y + headH, x2: PAGE.w - PAGE.m, y2: y + headH, c: NAVY, lw: 0.5 });
       y += headH;
@@ -334,23 +343,25 @@
             });
           }
           o.push({ t: 'text', x: g.hoursR, y: nb, s: s * 0.86, f: 'InterSemi', c: INK, v: T.hoursText(r.mins), a: 'right', kind: 'total' });
-          /* the timeline: a bar a stretch of duty in its colour, with its name when it fits; dinner in grey */
+          /* the timeline: a bar a stretch of duty in its colour, with the shift's name on it (cut to fit), or its
+             hours when the name will not go */
           var bh = Math.min(k.rh * 0.62, 4.6), bt = mid - bh / 2;
-          function bar(a, b, fill, label, ink) {
+          function bar(a, b, fill, label, alt) {
             var x1 = g.tl + (Math.max(a, g.from) - g.from) * g.mm, x2 = g.tl + (Math.min(b, g.to) - g.from) * g.mm;
             if (x2 - x1 <= 0.2) return;
             o.push({ t: 'rect', x: x1, y: bt, w: x2 - x1, h: bh, r: Math.min(0.8, bh / 3), fill: fill, kind: 'bar' });
-            var ls = Math.min(s * 0.62, bh / PT * 0.8);
-            if (label && meas(label, 'InterSemi', ls) <= x2 - x1 - 1.2) o.push({ t: 'text', x: (x1 + x2) / 2, y: mid + ls * PT * 0.36, s: ls, f: 'InterSemi', c: ink || '#ffffff', v: label, a: 'center' });
+            var ls = Math.min(s * 0.66, bh / PT * 0.78), room = x2 - x1 - 1.4;
+            var lf = fitText(meas, label, 'InterSemi', ls, room);
+            if (/…$/.test(lf.t) && lf.t.length < 7) lf = meas(alt, 'InterSemi', ls * 0.9) <= room ? { t: alt, s: ls * 0.9 } : { t: '', s: ls };
+            if (lf.t) o.push({ t: 'text', x: (x1 + x2) / 2, y: mid + lf.s * PT * 0.36, s: lf.s, f: 'InterSemi', c: '#ffffff', v: lf.t, a: 'center', kind: 'blabel', full: label });
           }
-          if (r.dinner) bar(r.dinner[0], r.dinner[1], '#c9d1d9', 'Dinner', '#3b4652');
-          r.duties.forEach(function (d) { d.ranges.forEach(function (rg) { bar(rg[0], rg[1], colorOf(d.duty), T.fmt(rg[0]) + '-' + T.fmt(rg[1])); }); });
+          r.duties.forEach(function (d) { d.ranges.forEach(function (rg) { bar(rg[0], rg[1], colorOf(d.duty), d.name, T.fmt(rg[0]) + '-' + T.fmt(rg[1])); }); });
         }
         y += h;
       });
       o.push({ t: 'line', x1: PAGE.m, y1: y, x2: PAGE.w - PAGE.m, y2: y, c: LINE, lw: 0.3 });
       var n = rows.length, off = rows.filter(function (r) { return r.off; }).length;
-      if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + '  ·  Total includes dinner' });
+      if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + '  ·  Total: breakfast and lunch hours, dinner not included' });
       return { sheet: 'Crew', ops: pageFrame(sheet, iso, day, pi, pick.pages.length, meas, opts.printedAt).concat(o), size: s };
     });
   }
