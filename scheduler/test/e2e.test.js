@@ -167,15 +167,30 @@ test('Excel export asks for a reason while problems remain, logs it, and Crew As
 
 test('print: a designed PDF, one page per sheet, opened for printing; Save as PDF downloads it', async () => {
   await page.evaluate(() => { window.open = (url) => { window.__opened = url; return {}; }; });
+  const opened = async () => { await page.waitForFunction(() => window.__opened); const r = await page.evaluate(async () => { const r = await fetch(window.__opened); const t = await (await r.blob()).text(); return { head: t.slice(0, 5), pages: (t.match(/\/Type \/Page\b/g) || []).length }; }); await page.evaluate(() => { window.__opened = null; }); return r; };
+  /* Print asks which pages: both ticked at first */
   await page.click('[data-act="print"]');
+  assert.ok(await page.isChecked('#pDuties')); assert.ok(await page.isChecked('#pCrew'));
+  await page.locator('#dlg').screenshot({ path: path.join(SHOTS, 'print-choice.png') });
+  await page.uncheck('#pCrew'); await dlgButton('Print');
   await page.fill('#ovReason', 'Demo');
   await dlgButton('Go ahead');
-  await page.waitForFunction(() => window.__opened);
-  const pdf = await page.evaluate(async () => { const r = await fetch(window.__opened); const t = await (await r.blob()).text(); return { head: t.slice(0, 5), pages: (t.match(/\/Type \/Page\b/g) || []).length }; });
+  let pdf = await opened();
   assert.strictEqual(pdf.head, '%PDF-');
   assert.strictEqual(pdf.pages, 3);   /* MDR, W.F.M, Others */
+  /* remembered; the crew list alone */
+  await page.click('[data-act="print"]');
+  assert.ok(!(await page.isChecked('#pCrew')), 'remembered');
+  await page.uncheck('#pDuties'); await dlgButton('Print');
+  assert.ok(await page.locator('#dlg[open]').count(), 'nothing ticked is refused');
+  await page.check('#pCrew'); await dlgButton('Print');
+  await page.fill('#ovReason', 'Demo'); await dlgButton('Go ahead');
+  pdf = await opened();
+  assert.ok(pdf.pages >= 1 && pdf.pages <= 2, 'crew list: ' + pdf.pages);
+  /* both for the saved PDF */
+  await page.click('[data-act="print"]'); await page.check('#pDuties'); await dlgButton('Cancel');
   await page.click('[data-act="menu"]');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="pdf"]').then(() => page.fill('#ovReason', 'Demo')).then(() => dlgButton('Go ahead'))]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="pdf"]').then(() => page.check('#pDuties')).then(() => dlgButton('Save PDF')).then(() => page.fill('#ovReason', 'Demo')).then(() => dlgButton('Go ahead'))]);
   assert.match(dl.suggestedFilename(), /^Crew schedule 2026-12-06\.pdf$/);
   await dl.saveAs(path.join(SHOTS, 'print.pdf'));
 });

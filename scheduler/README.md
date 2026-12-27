@@ -87,6 +87,11 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - Every check has a **Show me** link.
 - **Print** makes a PDF (A4 landscape, one page per sheet when it fits: MDR, W.F.M, Others; the W.F.M and Others pages run from the earliest duty to the latest) and opens it in a new tab, where Edge prints it or saves it. ☰ → **Save the schedule as PDF** downloads it.
   - The W.F.M page comes in two parts, **BREAKFAST** then **LUNCH** (from a column of its own), each with its head count. Everyone is listed under each service their own hours cover: breakfast when at least 30 minutes fall in 06:00-10:30, lunch when more than an hour falls in 11:30-15:00 (the same rule as Crew Assigner). Someone on 09:30-11:00 & 11:30-15:00 is in both. A duty's card shows the hours of that service (LUNCH W.F.M: 09:30-11:00 under breakfast, 11:30-16:00 under lunch); hours in neither service (tea time 15:00-16:00) stay on the card.
+  - **Crew list A-Z**, after the duty pages: one line a person, by surname, so everyone finds their own day at a glance.
+    - Each line: name, position, the duties with their hours, station (ST 5, PASTRY), LEAD and note, a timeline of the day (a bar a duty in its colour with its hours when they fit, dinner in grey) and the total hours, dinner included.
+    - Someone with the day off reads **DAY OFF**. Two duties that don't fit on one line go on two.
+    - The letters are as big as fit the fewest pages (about 25-30 people a page).
+  - **Print** and **Save PDF** first ask which pages: **Duty pages**, **Crew list A-Z**, or both (the default). The choice is remembered.
   - Each duty is a card: its colour, name, number of people and hours on top; leads with a LEAD tag; then numbered names, with personal hours or a note in grey at the right.
   - The station chart is a table: ST | waiter | tables | junior waiter; closed stations greyed out; station colours kept. Posts without tables (PASTRY, STBY / SET-UP…) are named in the tables column. Crew on the duty without a station yet are not printed (nor counted in its header).
   - Cards flow down the columns; a long one continues in the next column with its header repeated.

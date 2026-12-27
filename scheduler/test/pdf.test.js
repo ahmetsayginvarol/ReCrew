@@ -80,3 +80,32 @@ test('the PDF itself: Inter embedded, one page per sheet', () => {
   assert.strictEqual(d.getNumberOfPages(), 3);
   assert.match(out, /Inter/);
 });
+
+test('the crew list: one line a person A-Z with duties, station, hours, a timeline and the day off', () => {
+  const S = day(70, true);
+  const lm = M.dutyList(S).find(x => x.name === 'LUNCH MDR').id;
+  M.addAssign(S, ISO, 'c2', lm);                         /* a second duty */
+  S.crew.off = { id: 'off', name: 'Aaron, Day Off', position: 'WTR', fromList: true, active: true, daysOff: [ISO], aliases: [], notes: '' };
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const all = PDF.layout(S, ISO, { doc, pages: { duties: true, crew: true } });
+  const crew = all.filter(p => p.sheet === 'Crew');
+  assert.ok(crew.length >= 1 && crew.length <= 3, crew.length + ' pages');
+  assert.strictEqual(PDF.layout(S, ISO, { doc }).filter(p => p.sheet === 'Crew').length, 0, 'only when asked');
+  assert.strictEqual(PDF.layout(S, ISO, { doc, pages: { duties: false, crew: true } }).length, crew.length);
+  const ops = crew.flatMap(p => p.ops);
+  const names = ops.filter(o => o.kind === 'cname').map(o => o.full);
+  assert.strictEqual(names.length, 71, 'everyone once, the day off too');
+  assert.deepStrictEqual(names, names.slice().sort((a, b) => a.localeCompare(b)), 'A-Z');
+  assert.ok(ops.some(o => o.kind === 'off' && o.full === 'Aaron, Day Off' && o.v === 'DAY OFF'));
+  /* c2: two duties with a station, and bars for both and dinner */
+  const n2 = S.crew.c2.name, i2 = ops.findIndex(o => o.kind === 'cname' && o.full === n2);
+  const row = ops.slice(i2, ops.findIndex((o, i) => i > i2 && o.kind === 'cname'));
+  const dt = row.filter(o => o.kind === 'duties').map(o => o.full).join(' / ');
+  assert.match(dt, /BREAKFAST MDR \d\d:\d\d-\d\d:\d\d · ST \S+/);
+  assert.match(dt, /LUNCH MDR/);
+  assert.ok(row.filter(o => o.kind === 'bar').length >= 3, 'two duties and dinner');
+  assert.ok(row.some(o => o.kind === 'total' && /^\d+h/.test(o.v)));
+  /* nothing outside the page, no text cut short */
+  for (const o of ops) if (o.t === 'text' || o.t === 'rect') { assert.ok(o.x >= 0 && o.x <= 297 && o.y >= 0 && o.y <= 210, JSON.stringify(o)); }
+  assert.ok(ops.filter(o => o.kind === 'cname' && o.v !== o.full).length === 0, 'names whole');
+});

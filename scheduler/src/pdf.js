@@ -229,13 +229,139 @@
     return best;
   }
 
+  /* ---- the crew list: one line a person, A-Z by surname, for the crew to find their own day ----
+     name | position | duties with hours, station and lead | a timeline of the day | hours worked.
+     Someone with the day off reads DAY OFF. The letters are as big as fit the fewest pages. */
+  function stationText(label) { return /^\d/.test(label) ? 'ST ' + label : label; }
+  function crewRows(S, iso) {
+    var day = S.days[iso], by = {}, out = [];
+    day.assigns.forEach(function (a) { if (S.crew[a.crew] && S.duties[a.duty]) (by[a.crew] = by[a.crew] || []).push(a); });
+    var charts = {};
+    Object.keys(by).forEach(function (cid) {
+      var as = by[cid].slice().sort(function (x, y) { return (x.ranges[0] ? x.ranges[0][0] : 0) - (y.ranges[0] ? y.ranges[0][0] : 0); });
+      var duties = as.map(function (a) {
+        var du = S.duties[a.duty], bits = [du.name + ' ' + T.rangesText(a.ranges)];
+        if (du.stations && (S.stations || []).length) {
+          var c = charts[a.duty] = charts[a.duty] || M.chart(S, iso, a.duty);
+          if (c.placed[cid]) bits.push(c.placed[cid].map(stationText).join(' + '));
+        }
+        if (a.lead) bits.push('LEAD');
+        if (a.note) bits.push(a.note.replace(/[()]/g, ''));
+        return { text: bits.join(' · '), duty: a.duty, name: du.name, ranges: a.ranges };
+      });
+      var din = M.worksDinner(S, cid, iso) ? M.dinnerHours(S, cid, iso) : null;
+      out.push({ cid: cid, name: S.crew[cid].name, pos: S.crew[cid].position || '', duties: duties, dinner: din, mins: M.minutesOn(S, cid, iso) });
+    });
+    M.crewList(S).forEach(function (p) {
+      if (by[p.id]) return;
+      if ((p.daysOff || []).indexOf(iso) >= 0 && !(p.signOn && iso < p.signOn) && !(p.signOff && iso > p.signOff)) out.push({ cid: p.id, name: p.name, pos: p.position || '', off: true, duties: [] });
+    });
+    return out.sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
+  var CREW_COLS = { name: 58, pos: 27, duties: 86, gap: 3, hours: 15 };
+  function crewGeom(meas, s, v) {
+    var x0 = PAGE.m, x1 = PAGE.w - PAGE.m, c = CREW_COLS;
+    var g = { name: x0 + 1.5, pos: x0 + 1.5 + c.name, duties: x0 + 1.5 + c.name + c.pos, hoursR: x1 - 1.5 };
+    g.tl = g.duties + c.duties + c.gap; g.tlw = g.hoursR - c.hours - c.gap - g.tl;
+    g.from = v.from; g.to = v.to; g.mm = g.tlw / (v.to - v.from);
+    return g;
+  }
+  function crewRowH(r, k, g, meas) {
+    if (r.off || !r.duties.length) return k.rh;
+    return meas(r.duties.map(function (d) { return d.text; }).join('  /  '), 'Inter', k.ds) <= CREW_COLS.duties - 2 ? k.rh : k.rh * 1.7;
+  }
+  function crewPages(S, iso, opts, meas, colorOf, day) {
+    var rows = crewRows(S, iso); if (!rows.length) return [];
+    var v = S.settings.view, top = PAGE.m + HEAD_H, bottom = PAGE.h - PAGE.m - FOOT_H, headH = 7;
+    var room = bottom - top - headH;
+    function kOf(s) { return { s: s, rh: s * PT * 1.85, ds: s * 0.86 }; }
+    function paginate(k, g) {
+      var pages = [[]], used = 0;
+      rows.forEach(function (r) { var h = crewRowH(r, k, g, meas); if (used + h > room + 0.01 && pages[pages.length - 1].length) { pages.push([]); used = 0; } pages[pages.length - 1].push({ r: r, h: h }); used += h; });
+      return pages;
+    }
+    /* the fewest pages at a readable size, then the biggest letters for that many pages */
+    var sizes = []; for (var s = 11; s >= 7.5 - 0.01; s -= 0.5) sizes.push(s);
+    var least = paginate(kOf(7.5), crewGeom(meas, 7.5, v)).length, pick = null;
+    for (var i = 0; i < sizes.length && !pick; i++) { var kk = kOf(sizes[i]), pp = paginate(kk, crewGeom(meas, sizes[i], v)); if (pp.length <= least) pick = { k: kk, pages: pp }; }
+    var k = pick.k, g = crewGeom(meas, k.s, v), sheet = { sheet: 'Crew', title: 'CREW LIST  A-Z' };
+    return pick.pages.map(function (list, pi) {
+      var o = [], y = top, s = k.s;
+      /* the column heads, with the hours of the timeline */
+      var hy = y + headH - 2.2, hs = 6.5;
+      [['NAME', g.name], ['POSITION', g.pos], ['DUTIES  ·  STATION  ·  HOURS', g.duties]].forEach(function (h) { o.push({ t: 'text', x: h[1], y: hy, s: hs, f: 'InterBold', c: MUTED, v: h[0], cs: 0.3 }); });
+      o.push({ t: 'text', x: g.hoursR, y: hy, s: hs, f: 'InterBold', c: MUTED, v: 'TOTAL', a: 'right', cs: 0.3 });
+      var step = g.mm * 60 < 4.2 ? 120 : 60;
+      for (var t = Math.ceil(g.from / 60) * 60; t <= g.to; t += 60) {
+        var tx = g.tl + (t - g.from) * g.mm;
+        if ((t / 60) % (step / 60) === 0 && t < g.to) o.push({ t: 'text', x: tx, y: hy, s: hs, f: 'InterSemi', c: MUTED, v: T.fmt(t).slice(0, 2), a: 'center' });
+      }
+      o.push({ t: 'line', x1: PAGE.m, y1: y + headH, x2: PAGE.w - PAGE.m, y2: y + headH, c: NAVY, lw: 0.5 });
+      y += headH;
+      var y0 = y, total = list.reduce(function (n, it) { return n + it.h; }, 0);
+      /* zebra rows, then the hour lines of the timeline over them */
+      list.forEach(function (it, ri) { if (ri % 2) o.push({ t: 'rect', x: PAGE.m, y: y0 + list.slice(0, ri).reduce(function (n, x) { return n + x.h; }, 0), w: PAGE.w - 2 * PAGE.m, h: it.h, fill: ZEBRA }); });
+      for (var t2 = Math.ceil(g.from / 60) * 60; t2 <= g.to; t2 += 60) {
+        var lx = g.tl + (t2 - g.from) * g.mm;
+        o.push({ t: 'line', x1: lx, y1: y0, x2: lx, y2: y0 + total, c: (t2 / 60) % 6 === 0 ? '#c3ccd5' : LINE, lw: 0.15 });
+      }
+      var prevL = pi ? null : '';
+      list.forEach(function (it, ri) {
+        var r = it.r, h = it.h, by = y + Math.min(h, k.rh) / 2 + s * PT * 0.36, mid = y + h / 2;
+        /* a firmer line where the surname's first letter changes */
+        var L0 = (r.name[0] || '').toUpperCase();
+        if (ri && L0 !== prevL) o.push({ t: 'line', x1: PAGE.m, y1: y, x2: PAGE.w - PAGE.m, y2: y, c: '#b9c3cd', lw: 0.3 });
+        prevL = L0;
+        var nb = h > k.rh ? mid + s * PT * 0.36 : by;
+        var nf = fitText(meas, r.name, 'InterSemi', s, CREW_COLS.name - 3);
+        o.push({ t: 'text', x: g.name, y: nb, s: nf.s, f: 'InterSemi', c: INK, v: nf.t, kind: 'cname', full: r.name });
+        var pf = fitText(meas, r.pos, 'Inter', s * 0.8, CREW_COLS.pos - 2);
+        o.push({ t: 'text', x: g.pos, y: nb, s: pf.s, f: 'Inter', c: MUTED, v: pf.t });
+        if (r.off) {
+          o.push({ t: 'text', x: g.duties, y: nb, s: s * 0.86, f: 'InterBold', c: '#8a4b0f', v: 'DAY OFF', cs: 0.4, kind: 'off', full: r.name });
+          o.push({ t: 'text', x: g.hoursR, y: nb, s: s * 0.86, f: 'Inter', c: FAINT, v: '-', a: 'right' });
+        } else {
+          var all = r.duties.map(function (d) { return d.text; }).join('  /  ');
+          if (h <= k.rh) { var df = fitText(meas, all, 'Inter', k.ds, CREW_COLS.duties - 2); o.push({ t: 'text', x: g.duties, y: by, s: df.s, f: 'Inter', c: INK, v: df.t, kind: 'duties', full: all }); }
+          else {
+            /* two lines: the duties shared out, the first ones on the first line */
+            var ds = r.duties.map(function (d) { return d.text; }), cut = Math.max(1, Math.ceil(ds.length / 2));
+            if (ds.length === 1) { var words = ds[0].split(' · '); ds = [words.slice(0, Math.ceil(words.length / 2)).join(' · '), words.slice(Math.ceil(words.length / 2)).join(' · ')]; cut = 1; }
+            [ds.slice(0, cut).join('  /  '), ds.slice(cut).join('  /  ')].forEach(function (ln, li) {
+              var lf = fitText(meas, ln, 'Inter', k.ds, CREW_COLS.duties - 2);
+              o.push({ t: 'text', x: g.duties, y: mid + (li ? 1 : -1) * k.rh * 0.36 + k.ds * PT * 0.36, s: lf.s, f: 'Inter', c: INK, v: lf.t, kind: 'duties', full: ln });
+            });
+          }
+          o.push({ t: 'text', x: g.hoursR, y: nb, s: s * 0.86, f: 'InterSemi', c: INK, v: T.hoursText(r.mins), a: 'right', kind: 'total' });
+          /* the timeline: a bar a stretch of duty in its colour, with its name when it fits; dinner in grey */
+          var bh = Math.min(k.rh * 0.62, 4.6), bt = mid - bh / 2;
+          function bar(a, b, fill, label, ink) {
+            var x1 = g.tl + (Math.max(a, g.from) - g.from) * g.mm, x2 = g.tl + (Math.min(b, g.to) - g.from) * g.mm;
+            if (x2 - x1 <= 0.2) return;
+            o.push({ t: 'rect', x: x1, y: bt, w: x2 - x1, h: bh, r: Math.min(0.8, bh / 3), fill: fill, kind: 'bar' });
+            var ls = Math.min(s * 0.62, bh / PT * 0.8);
+            if (label && meas(label, 'InterSemi', ls) <= x2 - x1 - 1.2) o.push({ t: 'text', x: (x1 + x2) / 2, y: mid + ls * PT * 0.36, s: ls, f: 'InterSemi', c: ink || '#ffffff', v: label, a: 'center' });
+          }
+          if (r.dinner) bar(r.dinner[0], r.dinner[1], '#c9d1d9', 'Dinner', '#3b4652');
+          r.duties.forEach(function (d) { d.ranges.forEach(function (rg) { bar(rg[0], rg[1], colorOf(d.duty), T.fmt(rg[0]) + '-' + T.fmt(rg[1])); }); });
+        }
+        y += h;
+      });
+      o.push({ t: 'line', x1: PAGE.m, y1: y, x2: PAGE.w - PAGE.m, y2: y, c: LINE, lw: 0.3 });
+      var n = rows.length, off = rows.filter(function (r) { return r.off; }).length;
+      if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + '  ·  Total includes dinner' });
+      return { sheet: 'Crew', ops: pageFrame(sheet, iso, day, pi, pick.pages.length, meas, opts.printedAt).concat(o), size: s };
+    });
+  }
+
   /* ---- drawing operations ---- */
   function layout(S, iso, opts) {
     opts = opts || {};
     var meas = measurer(opts.doc || null);
     var colorOf = opts.colorOf || function (id) { var l = M.dutyList(S); for (var i = 0; i < l.length; i++) if (l[i].id === id) return PALETTE[i % PALETTE.length]; return PALETTE[0]; };
-    var day = S.days[iso], out = [];
-    L.sheets(S, iso).forEach(function (sheet) {
+    var day = S.days[iso], out = [], what = opts.pages || { duties: true, crew: false };   /* the crew list when asked (Print asks; both by default there) */
+    if (what.duties !== false) L.sheets(S, iso).forEach(function (sheet) {
       /* one station chart a page: the first with the other cards, each further one (lunch) on its own */
       var all = withServices(sheet, blocksOf(sheet, colorOf)), charts = all.filter(function (b) { return b.chart; });
       var parts = charts.length > 1 ? charts.map(function (c, i) { return i ? [c] : [c].concat(all.filter(function (b) { return !b.chart; })); }) : [all];
@@ -250,6 +376,7 @@
       pages.forEach(function (pg, i) { pg.ops = pageFrame(sheet, iso, day, i, pages.length, meas, opts.printedAt).concat(pg.ops); });
       out = out.concat(pages);
     });
+    if (what.crew) out = out.concat(crewPages(S, iso, opts, meas, colorOf, day));
     return out;
   }
 
@@ -417,7 +544,7 @@
   function build(jsPDF, S, iso, opts) {
     opts = opts || {};
     var doc = newDoc(jsPDF);
-    var pages = layout(S, iso, { doc: doc, colorOf: opts.colorOf, printedAt: opts.printedAt });
+    var pages = layout(S, iso, { doc: doc, colorOf: opts.colorOf, printedAt: opts.printedAt, pages: opts.pages });
     doc.setProperties({ title: 'Crew schedule ' + iso, creator: 'ReCrew Scheduler' });
     pages.forEach(function (pg, i) {
       if (i) doc.addPage('a4', 'landscape');

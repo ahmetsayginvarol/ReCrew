@@ -351,3 +351,4 @@ table.stc td.sl.s0 select{text-align:right;text-align-last:right}
 .ctx .cx-row>span:first-child{color:var(--muted)}
 .ctx .cx-row b.bad{color:var(--bad)}
 .ctx .cx-tip{padding:8px 10px 2px !important}
+.chk.pp{color:var(--ink);align-items:flex-start;margin:10px 0;font-size:13.5px;line-height:1.35}.chk.pp input{margin-top:2px}

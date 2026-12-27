@@ -964,11 +964,28 @@
   function makePdf() {
     var now = new Date();
     var at = T.dateText(T.today()) + ' ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
-    return RS.pdf.build(window.jspdf.jsPDF, S, ui.iso, { colorOf: color, printedAt: at });
+    return RS.pdf.build(window.jspdf.jsPDF, S, ui.iso, { colorOf: color, printedAt: at, pages: printPages() });
   }
   function pdfName() { return 'Crew schedule ' + ui.iso + '.pdf'; }
   /* Print opens the PDF in a new tab (Edge's PDF viewer prints it, or saves it); Save downloads it */
-  function doPrint() {
+  /* which pages to print: the duty pages (for the supervisors and the station boards), the crew list (one
+     line a person, for the crew); both by default, remembered */
+  function printPages() { var p = S.settings.print || {}; return { duties: p.duties !== false, crew: p.crew !== false }; }
+  function choosePages(what, go) {
+    var p = printPages();
+    dialog(what === 'print' ? 'Print' : 'Save PDF',
+      '<label class="chk pp"><input type="checkbox" id="pDuties"' + (p.duties ? ' checked' : '') + '> <b>Duty pages</b> <span class="muted">· MDR with the station chart, W.F.M (breakfast, lunch), Others</span></label>' +
+      '<label class="chk pp"><input type="checkbox" id="pCrew"' + (p.crew ? ' checked' : '') + '> <b>Crew list A-Z</b> <span class="muted">· one line a person: duties, station, hours and a timeline of the day</span></label>',
+      [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: what === 'print' ? 'Print' : 'Save PDF', cls: 'primary' }],
+      function (id) {
+        if (id !== 'ok') return closeDlg();
+        var dd = $('#pDuties').checked, cc = $('#pCrew').checked;
+        if (!dd && !cc) { toast('Tick at least one.'); return; }
+        S.settings.print = { duties: dd, crew: cc }; save(); closeDlg(); go();
+      });
+  }
+  function doPrint() { choosePages('print', printNow); }
+  function printNow() {
     gate('print', function () {
       if (!L.sheets(S, ui.iso).length) { toast('Nobody to print on this day.'); return; }
       var doc = makePdf(), url = URL.createObjectURL(doc.output('blob'));
@@ -977,7 +994,8 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
     });
   }
-  function doPdf() {
+  function doPdf() { choosePages('pdf', pdfNow); }
+  function pdfNow() {
     gate('save a PDF', function () {
       if (!L.sheets(S, ui.iso).length) { toast('Nobody on this day.'); return; }
       makePdf().save(pdfName()); toast('PDF saved.');
