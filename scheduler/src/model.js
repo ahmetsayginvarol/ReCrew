@@ -28,7 +28,7 @@
   var KINDS = ['sea', 'port', 'turn'];
   var KIND_NAME = { sea: 'Sea day', port: 'Port day', turn: 'Turnaround day' };
   /* the pages of the printout: the main dining room, the buffet (W.F.M / Horizon Court), and everything else */
-  var SHEETS = ['MDR', 'WFM', 'Others'];
+  var SHEETS = ['MDR', 'WFM', 'Others', 'InCharge'];   /* InCharge: the duties of the crew in charge of a venue */
   var WFM_RE = /w\.?\s?f\.?\s?m|buffet|horizon|\bhc\b/i;
   function isWfm(name) { return WFM_RE.test(name || ''); }
   /* waiter or junior waiter, from the position as the crew list writes it ("WTR", "JWTR", "Jr. Waiter") */
@@ -43,6 +43,8 @@
   /* the hours a duty runs on a kind of day: none when it is not ticked for that kind */
   function hours(d, kind) { if (!d) return []; if (d.on && d.on[kind] === false) return []; return (d.ranges && d.ranges[kind]) || []; }
   function newDuty(id, name, sheet, order) { return { id: id, name: name, sheet: sheet, ranges: { sea: [], port: [], turn: [] }, on: { sea: true, port: true, turn: true }, target: { sea: 0, port: 0, turn: 0 }, order: order, half: 0 }; }
+  var IC_DUTY = ['CREW IN CHARGE ON DUTY', 'InCharge', '06:30-10:30 & 11:30-14:30', '06:30-10:30 & 11:30-14:30'];
+  function isInChargeDuty(S, dutyId) { return !!(S.duties[dutyId] && S.duties[dutyId].sheet === 'InCharge'); }
   function defaultDuties() {
     var list = [
       ['BREAKFAST MDR OPENING', 'MDR', '06:30-10:30', '05:30-09:30'],
@@ -54,7 +56,8 @@
       ['HC SERVICE', 'WFM', '11:30-13:30', '11:30-13:30'],
       ['QUARANTINE TEAM', 'Others', '06:00-09:00 & 11:30-14:00', '06:00-09:00 & 11:30-14:00'],
       ['SHORESIDE WATER STATION', 'Others', '', '12:00-14:30'],
-      ['BELLBOX PANTRY WITH 1/2 BREAK', 'Others', '09:00-15:00', '06:00-12:00']
+      ['BELLBOX PANTRY WITH 1/2 BREAK', 'Others', '09:00-15:00', '06:00-12:00'],
+      IC_DUTY
     ];
     var out = {};
     list.forEach(function (d, i) {
@@ -133,7 +136,7 @@
       view: { from: 5 * 60, to: 23 * 60 + 30 },
       snap: 15,
       listPos: '',
-      sheets: { MDR: 'MAIN DINING ROOM', WFM: 'W.F.M / HORIZON COURT', Others: 'OTHER DUTIES' }
+      sheets: { MDR: 'MAIN DINING ROOM', WFM: 'W.F.M / HORIZON COURT', Others: 'OTHER DUTIES', InCharge: 'CREW IN CHARGE' }
     };
   }
   function empty() {
@@ -179,6 +182,18 @@
       Object.keys(S.duties).forEach(function (k) { var d = S.duties[k]; if (d.sheet === 'WFM' && !isWfm(d.name)) d.sheet = 'Others'; });
       S.othersSheet = 1;
     }
+    /* a fifth page, CREW IN CHARGE, with a duty to schedule the crew in charge when needed (Dec 2026) */
+    if (!S.inChargeSheet) {
+      S.settings.sheets = S.settings.sheets || {};
+      if (!S.settings.sheets.InCharge) S.settings.sheets.InCharge = 'CREW IN CHARGE';
+      if (!Object.keys(S.duties).some(function (k) { return S.duties[k].sheet === 'InCharge'; })) {
+        var n = 1; while (S.duties['d' + n]) n++;
+        var nd = newDuty('d' + n, IC_DUTY[0], 'InCharge', Object.keys(S.duties).length);
+        nd.ranges = { sea: R(IC_DUTY[2]), port: R(IC_DUTY[3]), turn: R(IC_DUTY[3]) }; nd.on = onFrom(nd.ranges);
+        S.duties[nd.id] = nd;
+      }
+      S.inChargeSheet = 1;
+    }
     S.version = VERSION;
     return S;
   }
@@ -214,20 +229,22 @@
   function setInCharge(S, crewId, on, venue, fromIso) {
     var p = S.crew[crewId], out = { days: [] }; if (!p) return out;
     p.inCharge = !!on; p.inChargeOf = on ? String(venue || '').trim() : (p.inChargeOf || '');
-    if (!on) return out;
+    /* ticked: their other duties from then on come off; unticked: their CREW IN CHARGE duties do */
     Object.keys(S.days).forEach(function (iso) {
       if (fromIso && iso < fromIso) return;
       var day = S.days[iso], n = day.assigns.length;
-      day.assigns = day.assigns.filter(function (a) { return a.crew !== crewId; });
+      day.assigns = day.assigns.filter(function (a) { return a.crew !== crewId || (on ? isInChargeDuty(S, a.duty) : !isInChargeDuty(S, a.duty)); });
       if (day.assigns.length < n) { out.days.push(iso); tidyStations(S, iso); }
     });
     return out;
   }
-  function available(S, p, iso) {
+  function available(S, p, iso, dutyId) {
     if (!p) return { ok: false, why: 'unknown' };
     if (p.active === false && p.fromList) return { ok: false, why: 'left' };
     /* crew in charge of a venue are not on this schedule */
-    if (p.inCharge) return { ok: false, why: 'incharge' };
+    if (p.inCharge && !(dutyId && isInChargeDuty(S, dutyId))) return { ok: false, why: 'incharge' };
+    /* and the CREW IN CHARGE page's duties are theirs only */
+    if (!p.inCharge && dutyId && isInChargeDuty(S, dutyId)) return { ok: false, why: 'notincharge' };
     if (p.signOn && iso < p.signOn) return { ok: false, why: 'notyet' };
     if (p.signOff && iso > p.signOff) return { ok: false, why: 'signedoff' };
     if ((p.daysOff || []).indexOf(iso) >= 0) return { ok: false, why: 'dayoff' };
@@ -311,7 +328,7 @@
       r.crew.forEach(function (cid, i) {
         if (!cid) return;
         if (!on[cid]) {
-          var ok = addMissing && available(S, S.crew[cid], iso).ok && tr.length;
+          var ok = addMissing && available(S, S.crew[cid], iso, toId).ok && tr.length;
           if (!ok) { if (!seen[cid]) out.left.push(cid); seen[cid] = 1; return; }
           on[cid] = addAssign(S, iso, cid, toId); out.added.push(cid);
           on[cid].lead = false;
@@ -322,7 +339,7 @@
     /* the leads of breakfast lead lunch too when they are on it */
     src.leads.forEach(function (cid) {
       if (on[cid]) on[cid].lead = true;
-      else if (addMissing && available(S, S.crew[cid], iso).ok && tr.length) { var a = addAssign(S, iso, cid, toId); a.lead = true; on[cid] = a; out.added.push(cid); }
+      else if (addMissing && available(S, S.crew[cid], iso, toId).ok && tr.length) { var a = addAssign(S, iso, cid, toId); a.lead = true; on[cid] = a; out.added.push(cid); }
       else if (!seen[cid]) { out.left.push(cid); seen[cid] = 1; }
     });
     return out;
@@ -418,7 +435,7 @@
     var day = S.days[iso], d = S.duties[dutyId], out = { added: [], skipped: [] };
     if (!day || !d) return out;
     crewIds.forEach(function (cid) {
-      var p = S.crew[cid], av = available(S, p, iso);
+      var p = S.crew[cid], av = available(S, p, iso, dutyId);
       if (!av.ok) { out.skipped.push({ crew: cid, why: av.why }); return; }
       if (day.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; })) { out.skipped.push({ crew: cid, why: 'already' }); return; }
       if (!hours(d, day.kind).length) { out.skipped.push({ crew: cid, why: 'notimes' }); return; }
@@ -439,9 +456,13 @@
     Object.keys(people).forEach(function (cid) {
       var p = S.crew[cid], name = p ? p.name : '(unknown person)';
       var av = available(S, p, iso);
+      /* crew in charge: fine on the CREW IN CHARGE page's duties, not on the others */
+      if (!av.ok && av.why === 'incharge' && people[cid].every(function (a) { return isInChargeDuty(S, a.duty); })) av = { ok: true };
+      if (av.ok && p && !p.inCharge && people[cid].some(function (a) { return isInChargeDuty(S, a.duty); })) av = { ok: false, why: 'notincharge' };
       if (!av.ok) {
-        var txt = { incharge: 'is crew in charge' + (p && p.inChargeOf ? ' of ' + p.inChargeOf : '') + ' and not on this schedule', unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
-        out.push({ rule: av.why, sev: 'hard', crew: cid, text: name + ' ' + txt + '.', assign: people[cid][0].id });
+        var txt = { notincharge: 'is on a CREW IN CHARGE duty but is not crew in charge (tick it on their card)', incharge: 'is crew in charge' + (p && p.inChargeOf ? ' of ' + p.inChargeOf : '') + ' and not on this schedule', unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
+        var bad = people[cid].filter(function (a) { return av.why === 'incharge' ? !isInChargeDuty(S, a.duty) : av.why === 'notincharge' ? isInChargeDuty(S, a.duty) : true; })[0] || people[cid][0];
+        out.push({ rule: av.why, sev: 'hard', crew: cid, text: name + ' ' + txt + '.', assign: bad.id });
       }
       /* two places at once, dinner included */
       var iv = workOf(S, cid, dn, dn).sort(function (x, y) { return x.a - y.a; });
@@ -477,7 +498,7 @@
     return out;
   }
   var RULE_NAMES = { rest24: '10 h rest in 24 h', split: 'Rest in 2 periods', rest7d: '77 h rest in 7 days', gap14: 'Max 14 h without rest',
-    clash: 'Two places at once', dayoff: 'Day off', notyet: 'Not on board yet', signedoff: 'Signed off', left: 'Left the list', unknown: 'Unknown person', leaving: 'Signs off soon', nostation: 'No station', twostations: 'Two places', emptystation: 'Empty station' };
+    clash: 'Two places at once', dayoff: 'Day off', notyet: 'Not on board yet', signedoff: 'Signed off', left: 'Left the list', unknown: 'Unknown person', leaving: 'Signs off soon', nostation: 'No station', twostations: 'Two places', emptystation: 'Empty station', incharge: 'Crew in charge', notincharge: 'Not crew in charge' };
 
   /* headcount per duty per slot, with the target inside the duty's own hours */
   function coverage(S, iso, slot) {
@@ -513,7 +534,7 @@
     var skipped = [], src = fromIso && S.days[fromIso];
     if (src) {
       src.assigns.forEach(function (a) {
-        var p = S.crew[a.crew], av = available(S, p, iso);
+        var p = S.crew[a.crew], av = available(S, p, iso, a.duty);
         if (!av.ok) { skipped.push({ crew: a.crew, why: av.why }); return; }
         if (!S.duties[a.duty]) return;
         var own = !sameRanges(a.ranges, dutyRanges(S, a.duty, src.kind));
@@ -529,7 +550,7 @@
   }
 
   /* ---- importing an existing schedule (read by Crew Assigner's parser) into a day ---- */
-  function sheetLabel(name) { return /\bother/i.test(name) ? 'Others' : isWfm(name) ? 'WFM' : 'MDR'; }
+  function sheetLabel(name) { return /in\s*charge/i.test(name) ? 'InCharge' : /\bother/i.test(name) ? 'Others' : isWfm(name) ? 'WFM' : 'MDR'; }
   function kindOf(meta) {
     meta = meta || {};
     var sea = meta.sea || '';
@@ -694,7 +715,7 @@
     });
   }
 
-  var api = { setInCharge: setInCharge, SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { setInCharge: setInCharge, isInChargeDuty: isInChargeDuty, SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };

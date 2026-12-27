@@ -234,7 +234,7 @@
      Someone with the day off reads DAY OFF. The letters are as big as fit the fewest pages. */
   function stationText(label) { return /^\d/.test(label) ? 'ST ' + label : label; }
   function crewRows(S, iso) {
-    var day = S.days[iso], by = {}, out = [];
+    var day = S.days[iso], by = {}, out = [], icWork = {};
     day.assigns.forEach(function (a) { if (S.crew[a.crew] && S.duties[a.duty]) (by[a.crew] = by[a.crew] || []).push(a); });
     var charts = {};
     Object.keys(by).forEach(function (cid) {
@@ -254,7 +254,10 @@
       var mins = 0, cur = null;
       iv.forEach(function (r) { if (cur && r[0] <= cur[1]) cur[1] = Math.max(cur[1], r[1]); else { if (cur) mins += cur[1] - cur[0]; cur = r; } });
       if (cur) mins += cur[1] - cur[0];
-      out.push({ cid: cid, name: S.crew[cid].name, pos: S.crew[cid].position || '', duties: duties, mins: mins });
+      var row = { cid: cid, name: S.crew[cid].name, pos: S.crew[cid].position || '', duties: duties, mins: mins };
+      /* crew in charge on a duty of their page: under their heading, with the venue for a position */
+      if (S.crew[cid].inCharge) { row.icPos = true; row.pos = S.crew[cid].inChargeOf || 'In charge'; icWork[cid] = row; }
+      else out.push(row);
     });
     M.crewList(S).forEach(function (p) {
       if (by[p.id] || p.inCharge) return;
@@ -266,7 +269,7 @@
       .sort(function (a, b) { return a.name.localeCompare(b.name); });
     if (ic.length) {
       out.push({ head: 'CREW IN CHARGE', name: '', duties: [], count: ic.length });
-      ic.forEach(function (p) { out.push({ cid: p.id, name: p.name, pos: p.position || '', ic: p.inChargeOf || 'a venue', duties: [] }); });
+      ic.forEach(function (p) { out.push(icWork[p.id] || { cid: p.id, name: p.name, pos: p.position || '', ic: p.inChargeOf || 'a venue', duties: [] }); });
     }
     return out;
   }
@@ -317,9 +320,7 @@
       }
       o.push({ t: 'line', x1: PAGE.m, y1: y + headH, x2: PAGE.w - PAGE.m, y2: y + headH, c: NAVY, lw: 0.5 });
       y += headH;
-      var y0 = y, total = 0, past = false;
-      /* the hour lines stop at the CREW IN CHARGE heading: those rows have no timeline */
-      list.forEach(function (it) { if (it.r.head) past = true; if (!past) total += it.h; });
+      var y0 = y, total = list.reduce(function (n, it) { return n + it.h; }, 0);   /* the CREW IN CHARGE heading covers them */
       /* zebra rows, then the hour lines of the timeline over them */
       list.forEach(function (it, ri) { if (ri % 2) o.push({ t: 'rect', x: PAGE.m, y: y0 + list.slice(0, ri).reduce(function (n, x) { return n + x.h; }, 0), w: PAGE.w - 2 * PAGE.m, h: it.h, fill: ZEBRA }); });
       for (var t2 = Math.ceil(g.from / 60) * 60; t2 <= g.to; t2 += 60) {
@@ -346,7 +347,7 @@
         var nf = fitText(meas, r.name, 'InterSemi', s, CREW_COLS.name - 3);
         o.push({ t: 'text', x: g.name, y: nb, s: nf.s, f: 'InterSemi', c: INK, v: nf.t, kind: 'cname', full: r.name });
         var pf = fitText(meas, r.pos, 'Inter', s * 0.8, CREW_COLS.pos - 2);
-        o.push({ t: 'text', x: g.pos, y: nb, s: pf.s, f: 'Inter', c: MUTED, v: pf.t });
+        o.push({ t: 'text', x: g.pos, y: nb, s: pf.s, f: r.icPos ? 'InterSemi' : 'Inter', c: r.icPos ? '#8a4b0f' : MUTED, v: pf.t });
         if (r.ic) {
           var icf = fitText(meas, 'IN CHARGE  ·  ' + r.ic.toUpperCase(), 'InterBold', s * 0.86, CREW_COLS.duties + g.tlw);
           o.push({ t: 'text', x: g.duties, y: nb, s: icf.s, f: 'InterBold', c: '#8a4b0f', v: icf.t, cs: 0.3, kind: 'ic', full: r.name });
@@ -384,7 +385,7 @@
         y += h;
       });
       o.push({ t: 'line', x1: PAGE.m, y1: y, x2: PAGE.w - PAGE.m, y2: y, c: LINE, lw: 0.3 });
-      var n = rows.filter(function (r) { return !r.head && !r.ic; }).length, off = rows.filter(function (r) { return r.off; }).length, nic = rows.filter(function (r) { return r.ic; }).length;
+      var n = rows.filter(function (r) { return !r.head && !r.ic && !r.icPos; }).length, off = rows.filter(function (r) { return r.off; }).length, nic = rows.filter(function (r) { return r.ic || r.icPos; }).length;
       if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + (nic ? '  ·  ' + nic + ' in charge' : '') + '  ·  Total: breakfast and lunch hours, dinner not included' });
       return { sheet: 'Crew', ops: pageFrame(sheet, iso, day, pi, pick.pages.length, meas, opts.printedAt).concat(o), size: s };
     });

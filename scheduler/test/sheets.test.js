@@ -38,7 +38,7 @@ function day() {
   for (let i = 0; i < 20; i++) S.crew['c' + i] = { id: 'c' + i, name: 'Crew' + String.fromCharCode(65 + i) + ', Ann', position: i % 2 ? 'JWTR' : 'WTR', fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
   M.newDay(S, iso, 'sea', '');
   let n = 0;
-  M.dutyList(S).forEach(d => { if (M.hours(d, 'sea').length) { M.addAssign(S, iso, 'c' + n++, d.id); M.addAssign(S, iso, 'c' + n++, d.id); } });
+  M.dutyList(S).forEach(d => { if (M.hours(d, 'sea').length && d.sheet !== 'InCharge') { M.addAssign(S, iso, 'c' + n++, d.id); M.addAssign(S, iso, 'c' + n++, d.id); } });
   return { S, iso };
 }
 

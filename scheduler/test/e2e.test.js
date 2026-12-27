@@ -267,7 +267,7 @@ test('station screen: waiter | station | junior waiter; the crew list in section
   /* Templates: a duty can go on the MDR, W.F.M or Others page */
   await page.click('[data-tab="templates"]');
   const opts = await page.locator('#tab-templates select[data-ds]').first().locator('option').allInnerTexts();
-  assert.deepStrictEqual(opts, ['MDR', 'WFM', 'Others']);
+  assert.deepStrictEqual(opts, ['MDR', 'WFM', 'Others', 'Crew in charge']);
   await page.click('[data-tab="board"]');
   await page.click('[data-act="view"][data-v="timeline"]');
   await page.waitForSelector('#gantt:not([hidden]) .grow');
@@ -830,17 +830,35 @@ test('crew in charge: ticked on the crew card, they leave the board and go to th
   assert.strictEqual(await sec.count(), 1);
   const row = page.locator('#crewList .crew.ic[data-crew="' + cid + '"]');
   assert.ok((await row.innerText()).includes('Crown Grill'));
-  assert.strictEqual(await row.getAttribute('draggable'), 'false');
   await row.scrollIntoViewIfNeeded();
   await page.locator('#side').screenshot({ path: path.join(SHOTS, 'incharge-list.png') });
-  /* clicking them opens the card; unticking puts them back */
-  await row.click();
+  /* they can go on the CREW IN CHARGE page's duty only */
+  const icd = Object.values(S.duties).find(d => d.sheet === 'InCharge').id, mdr = a0.duty;
+  await row.dragTo(page.locator('#dutyBar .dline[data-duty="' + mdr + '"]'));
+  S = await state();
+  assert.ok(!S.days['2026-12-06'].assigns.some(a => a.crew === cid), 'not on an MDR duty');
+  await row.dragTo(page.locator('#dutyBar .dline[data-duty="' + icd + '"]'));
+  S = await state();
+  assert.ok(S.days['2026-12-06'].assigns.some(a => a.crew === cid && a.duty === icd), 'on the CREW IN CHARGE duty');
+  await page.screenshot({ path: path.join(SHOTS, 'incharge-board.png') });
+  /* a regular crew member can't go on it */
+  const other = S.days['2026-12-06'].assigns.find(a => S.crew[a.crew] && !S.crew[a.crew].inCharge).crew;
+  await page.uncheck('#onlyFree').catch(() => {});
+  await page.locator('#crewList .crew[data-crew="' + other + '"]').dragTo(page.locator('#dutyBar .dline[data-duty="' + icd + '"]'));
+  S = await state();
+  assert.ok(!S.days['2026-12-06'].assigns.some(a => a.crew === other && a.duty === icd), 'for the crew in charge only');
+  await page.check('#onlyFree').catch(() => {});
+  /* double-click opens the card; unticking puts them back */
+  await page.locator('#crewList .crew.ic[data-crew="' + cid + '"], #crewList .crew[data-crew="' + cid + '"]').first().dblclick().catch(async () => { await page.click('[data-tab="roster"]'); await page.click('#tab-roster [data-card="' + cid + '"]:not([data-cardtab])'); });
+  if (!(await page.locator('#dlg[open] #cpIc').count())) { await page.click('[data-tab="roster"]'); await page.click('#tab-roster [data-card="' + cid + '"]:not([data-cardtab])'); }
   await page.waitForSelector('#dlg[open] #cpIc');
+  await page.click('#dlg .cardtabs button:has-text("Profile")');
   await page.uncheck('#cpIc'); await dlgButton('Save');
   S = await state();
   assert.strictEqual(S.crew[cid].inCharge, false);
+  assert.ok(!S.days['2026-12-06'].assigns.some(a => a.crew === cid && a.duty === icd), 'off the CREW IN CHARGE duty');
   assert.strictEqual(await page.locator('#crewList .crew.ic').count(), 0);
-  await page.click('#btnUndo'); await page.click('#btnUndo');
+  await page.click('#btnUndo'); await page.click('#btnUndo'); await page.click('#btnUndo');
   S = await state();
   assert.ok(S.days['2026-12-06'].assigns.some(a => a.crew === cid), 'undo puts them back on the board');
   assert.ok(!S.crew[cid].inCharge, nm);

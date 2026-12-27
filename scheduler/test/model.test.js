@@ -131,7 +131,16 @@ test('crew in charge of a venue: off the schedule from a day on, their duties fr
   assert.strictEqual(S.crew.a.inChargeOf, 'Crown Grill');
   const r = M.assignMany(S, '2026-12-06', ['a', 'b'], bd);
   assert.deepStrictEqual(r.skipped.map(x => x.why), ['incharge', 'already']);
-  M.setInCharge(S, 'a', false);
+  /* their page's duty is theirs only */
+  const icd = M.dutyList(S).find(d => d.sheet === 'InCharge').id;
+  assert.ok(M.available(S, S.crew.a, '2026-12-06', icd).ok);
+  assert.strictEqual(M.available(S, S.crew.b, '2026-12-06', icd).why, 'notincharge');
+  M.addAssign(S, '2026-12-06', 'a', icd);
+  assert.ok(!M.checkDay(S, '2026-12-06').some(p => p.crew === 'a' && p.sev === 'hard'), 'no problem on their own page');
+  M.addAssign(S, '2026-12-06', 'b', icd);
+  assert.ok(M.checkDay(S, '2026-12-06').some(p => p.crew === 'b' && p.rule === 'notincharge'));
+  M.setInCharge(S, 'a', false, '', '2026-12-06');
+  assert.ok(!S.days['2026-12-06'].assigns.some(x => x.crew === 'a' && x.duty === icd), 'unticked: off their page');
   assert.ok(M.available(S, S.crew.a, '2026-12-08').ok, 'back on the schedule');
   assert.strictEqual(S.crew.a.inChargeOf, 'Crown Grill', 'the venue is remembered');
 });

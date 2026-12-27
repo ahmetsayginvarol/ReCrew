@@ -306,7 +306,7 @@
     if (!x || !S.crew[cid]) return;
     var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; });
     if (!on) {
-      if (!M.available(S, S.crew[cid], ui.iso).ok) { toast(name(cid) + ' is not available on this day.'); return; }
+      if (!M.available(S, S.crew[cid], ui.iso, dutyId).ok) { toast(notFor(cid, dutyId)); return; }
       if (!M.hours(x, d.kind).length) { toast(x.name + ' has no times for a ' + kindWord(d.kind) + '. Set them in Templates.'); return; }
     }
     change(function () {
@@ -333,6 +333,7 @@
 
   function crewStatus(p) {
     var av = M.available(S, p, ui.iso);
+    if (!av.ok && av.why === 'incharge') { var av2 = M.available(S, Object.assign({}, p, { inCharge: false }), ui.iso); if (!av2.ok) av = av2; }
     if (!av.ok) return { ok: false, tag: { incharge: 'in charge', dayoff: 'day off', notyet: 'signs on ' + T.dateText(p.signOn), signedoff: 'signed off', left: 'left the list' }[av.why] || av.why };
     if (p.signOff && p.signOff <= T.addDays(ui.iso, 6)) return { ok: true, tag: 'off ' + T.dateText(p.signOff), warn: true };
     return { ok: true };
@@ -351,6 +352,7 @@
     list = list.filter(function (p) { return !p.inCharge; });
     if (ui.onlyFree) list = list.filter(function (p) { return !on[p.id]; });
     list.sort(function (a, b) { return (crewStatus(a).ok ? 0 : 1) - (crewStatus(b).ok ? 0 : 1) || a.name.localeCompare(b.name); });
+    if (ui.onlyFree) ic = ic.filter(function (p) { return !on[p.id]; });
     ic.sort(function (a, b) { return a.name.localeCompare(b.name); });
     var item = function (p) {
       var st = crewStatus(p);
@@ -367,8 +369,10 @@
       });
     } else html = list.map(item).join('');
     if (ic.length) html += '<div class="crewsec ic" data-sec="incharge">Crew in charge <span>' + ic.length + '</span></div>' + ic.map(function (p) {
-      return '<div class="crew na ic" draggable="false" data-crew="' + p.id + '" title="' + esc(p.name + ' is crew in charge' + (p.inChargeOf ? ' of ' + p.inChargeOf : '') + ': not on this schedule. Click for the crew card.') + '">' +
-        '<div class="nm">' + esc(p.name) + '<div class="pos">' + esc((p.inChargeOf ? 'In charge · ' + p.inChargeOf : 'In charge') + (p.position ? ' · ' + p.position : '')) + '</div></div></div>';
+      var av = M.available(S, p, ui.iso, icDuty()), ok = av.ok || av.why === 'incharge';
+      return '<div class="crew ic' + (ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + ok + '" data-crew="' + p.id + '" title="' + esc(p.name + ' is crew in charge' + (p.inChargeOf ? ' of ' + p.inChargeOf : '') + ': off the schedule until unticked on their card. They can go on the duties of the CREW IN CHARGE page.') + '">' +
+        '<div class="nm">' + esc(p.name) + '<div class="pos">' + esc((p.inChargeOf ? 'In charge · ' + p.inChargeOf : 'In charge') + (p.position ? ' · ' + p.position : '')) + '</div></div>' +
+        (on[p.id] ? '<span class="tag ok">on</span>' : '') + (!ok ? '<span class="tag bad">' + esc(crewStatus(p).tag || '') + '</span>' : '') + '</div>';
     }).join('');
     var any = list.length + ic.length;
     $('#crewList').innerHTML = any ? html : '<p class="hint">' + (Object.keys(S.crew).length ? 'Nobody matches' + (S.settings.listPos ? ' in ' + esc(S.settings.listPos === NOPOS ? 'No position' : S.settings.listPos) + '. <button class="linkbtn" data-act="allpos">Show all positions</button>' : '.') : 'No crew yet. Import the master list in the Roster tab.') + '</p>';
@@ -439,7 +443,7 @@
     if (ps.length === 1) { assign(ps[0], dutyId); clearPicks(); render(); return; }
     var res;
     change(function () { res = M.assignMany(S, ui.iso, ps, dutyId); clearPicks(); });
-    var why = { already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
+    var why = { notincharge: 'not crew in charge', incharge: 'crew in charge: CREW IN CHARGE page only', already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
     toast(res.added.length + ' → ' + x.name + (res.skipped.length ? '. Not added: ' + res.skipped.map(function (k) { return name(k.crew) + ' (' + (why[k.why] || k.why) + ')'; }).join('; ') : '') + '.', res.skipped.length ? 8000 : 3500);
   }
   /* several picked onto the chart: this place, then the next open empty places in order */
@@ -453,7 +457,7 @@
     change(function () {
       ids.forEach(function (cid) {
         var on = d.assigns.some(function (a) { return a.crew === cid && a.duty === ui.view; });
-        if (!on && (!M.available(S, S.crew[cid], ui.iso).ok || !M.hours(x, d.kind).length)) { skipped.push(cid); return; }
+        if (!on && (!M.available(S, S.crew[cid], ui.iso, x.id).ok || !M.hours(x, d.kind).length)) { skipped.push(cid); return; }
         /* a waiter to a left place, a junior waiter to a right one, when one is still open; else the next open place */
         var want = { waiter: '0', junior: '1' }[roleOfCrew(cid)], at = want ? slots.findIndex(function (k) { return k.slice(-1) === want; }) : -1;
         var sl = slots.splice(at >= 0 ? at : 0, 1)[0]; if (!sl) { skipped.push(cid); return; }
@@ -560,6 +564,7 @@
     var d = day(), x = S.duties[dutyId];
     if (!d || !x) return;
     if (d.assigns.some(function (a) { return a.crew === cid && a.duty === dutyId; })) { toast(name(cid) + ' is already on ' + x.name + '.'); return; }
+    if (!M.available(S, S.crew[cid], ui.iso, dutyId).ok) { toast(notFor(cid, dutyId)); return; }
     if (!M.hours(x, d.kind).length) { toast(x.name + ' has no times for a ' + kindWord(d.kind) + '. Set them in Templates.'); return; }
     var before = M.checkDay(S, ui.iso).filter(function (p) { return p.crew === cid && p.sev === 'hard'; }).length;
     change(function () { M.addAssign(S, ui.iso, cid, dutyId); ui.sel = null; });
@@ -640,7 +645,7 @@
     var d = day(); if (!d || !S.crew[cid]) return;
     var mine = d.assigns.filter(function (a) { return a.crew === cid; });
     var a = aid ? findAssign(aid) : null, ax = a && S.duties[a.duty];
-    var addable = runningDuties().filter(function (x2) { return !mine.some(function (m) { return m.duty === x2.id; }) && M.hours(x2, d.kind).length; });
+    var addable = runningDuties().filter(function (x2) { return !mine.some(function (m) { return m.duty === x2.id; }) && M.hours(x2, d.kind).length && M.available(S, S.crew[cid], ui.iso, x2.id).ok; });
     /* the other location first: someone on the MDR is most likely wanted in the W.F.M, and the other way round */
     var here = {}; mine.forEach(function (m) { if (S.duties[m.duty]) here[S.duties[m.duty].sheet] = 1; });
     addable.sort(function (p1, p2) { return (here[p1.sheet] ? 1 : 0) - (here[p2.sheet] ? 1 : 0) || (p1.sheet < p2.sheet ? -1 : p1.sheet > p2.sheet ? 1 : 0) || p1.order - p2.order; });
@@ -702,7 +707,17 @@
     m.style.top = Math.max(4, Math.min(y, innerHeight - hh - 6)) + 'px';
   }
   /* a second duty with its own hours; when they overlap the first, the times open to trim */
+  /* a duty of the CREW IN CHARGE page running today (for whether its people can be picked) */
+  function icDuty() { var d = day(); if (!d) return null; var x = runningDuties().filter(function (y) { return y.sheet === 'InCharge'; })[0]; return x ? x.id : null; }
+  /* why someone can't go on a duty: crew in charge only on the CREW IN CHARGE page */
+  function notFor(cid, dutyId) {
+    var p = S.crew[cid];
+    if (p && p.inCharge) return name(cid) + ' is crew in charge' + (p.inChargeOf ? ' of ' + p.inChargeOf : '') + ': they go only on the duties of the ' + ((S.settings.sheets || {}).InCharge || 'CREW IN CHARGE') + ' page.';
+    if (M.isInChargeDuty(S, dutyId)) return S.duties[dutyId].name + ' is for the crew in charge only. Tick Crew in charge on ' + name(cid) + '\'s card first.';
+    return name(cid) + ' is not available on this day.';
+  }
   function addSecond(cid, dutyId) {
+    if (!M.available(S, S.crew[cid], ui.iso, dutyId).ok) { toast(notFor(cid, dutyId)); return; }
     var d = day(), x = S.duties[dutyId], ov = overlaps(cid, M.hours(x, d.kind) || []), id;
     change(function () { id = M.addAssign(S, ui.iso, cid, dutyId).id; });
     if (ov.length) { toast(name(cid) + ' → ' + x.name + '. Its hours overlap ' + ov.join(', ') + ': set the times for this duty.', 6000); openAssign(id); }
@@ -826,7 +841,7 @@
       var off = offs.indexOf(ui.iso) >= 0, dn = d.dinner && d.dinner[cid] !== undefined ? (d.dinner[cid] ? 'yes' : 'no') : 'default';
       dayHtml = '<h3 class="ch">' + esc(T.dateText(ui.iso, true)) + ' · ' + M.KIND_NAME[d.kind].toLowerCase() + '</h3>' +
         (mine.length ? '<div class="list">' + mine.map(function (a) { return '<div><span class="sw" style="background:' + color(a.duty) + ';display:inline-block;margin-right:6px"></span><b>' + esc(S.duties[a.duty] ? S.duties[a.duty].name : '') + '</b> ' + esc(T.rangesText(a.ranges)) + (a.lead ? ' <span class="tag">lead</span>' : '') + (a.note ? ' <span class="muted">' + esc(a.note) + '</span>' : '') + ' <button type="button" class="link" data-dlg="edit:' + a.id + '">edit</button></div>'; }).join('') + '</div>' : '<p class="muted">No duty on this day.</p>') +
-        '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return M.hours(x, d.kind).length && !mine.some(function (a) { return a.duty === x.id; }); }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '</option>'; }).join('') + '</select>' +
+        '<label class="f">Add a duty (works in two places)</label><select id="cdAdd"><option value="">—</option>' + runningDuties().filter(function (x) { return M.hours(x, d.kind).length && !mine.some(function (a) { return a.duty === x.id; }) && M.available(S, p, ui.iso, x.id).ok; }).map(function (x) { return '<option value="' + x.id + '">' + esc(x.name + ' ' + T.rangesText(M.hours(x, d.kind))) + '</option>'; }).join('') + '</select>' +
         '<label class="f">Dinner on ' + esc(T.dateText(ui.iso)) + ' (' + T.fmt(M.dinnerHours(S, cid, ui.iso)[0]) + '-' + T.fmt(M.dinnerHours(S, cid, ui.iso)[1]) + ', counts for rest; drag the bar on the timeline to change it)</label>' +
         '<select id="cdDin"><option value="default"' + (dn === 'default' ? ' selected' : '') + '>As usual for this person (' + (p.dinner === false ? 'no dinner' : 'works dinner') + ')</option><option value="yes"' + (dn === 'yes' ? ' selected' : '') + '>Works dinner</option><option value="no"' + (dn === 'no' ? ' selected' : '') + '>No dinner</option></select>' +
         '<label class="f"><input type="checkbox" id="cdOff"' + (off ? ' checked' : '') + '> Day off on ' + esc(T.dateText(ui.iso)) + '</label>';
@@ -837,7 +852,7 @@
     }).join('') + '</div>' +
       '<div class="icbox"><label class="f"><input type="checkbox" id="cpIc"' + (p.inCharge ? ' checked' : '') + '> <b>Crew in charge</b> of a venue: not on this schedule</label>' +
       '<input type="text" id="cpIcOf" placeholder="In charge of, e.g. Crown Grill, Sabatini\'s, Vines" value="' + esc(p.inChargeOf || '') + '"' + (p.inCharge ? '' : ' disabled') + '>' +
-      '<small class="muted">They go to the CREW IN CHARGE group in the crew list and on the printed crew list, and are taken off the duties from ' + esc(T.dateText(ui.iso)) + ' on.</small></div>' +
+      '<small class="muted">Off the schedule on every day until this is unticked: they go to the CREW IN CHARGE group of the crew list, and their duties from ' + esc(T.dateText(ui.iso)) + ' on come off. They can still be scheduled on the duties of the CREW IN CHARGE page (Templates).</small></div>' +
       '<label class="f"><input type="checkbox" id="cpDin"' + (p.dinner === false ? '' : ' checked') + '> Works dinner as usual (' + T.fmt(S.settings.dinner.from) + '-' + T.fmt(S.settings.dinner.to) + ', counts for rest)</label>' +
       '<label class="f">Days off</label><div class="chips" id="cpOffs">' + offs.map(function (x) { return '<span class="chip">' + esc(T.dateText(x, true)) + '<button type="button" data-dlg="rmoff:' + x + '" aria-label="Remove">×</button></span>'; }).join('') +
       '<input type="date" id="cpAddOff" title="Add a day off" style="height:28px;border:1px solid var(--line);border-radius:6px"></div>' +
@@ -1305,7 +1320,7 @@
             tmCell(d, kind, off) + '</div>';
         }
         return '<tr><td><span class="sw" style="background:' + COLORS[i % COLORS.length] + ';display:inline-block"></span></td><td><input type="text" data-dn="' + d.id + '" value="' + esc(d.name) + '"></td>' +
-          '<td><select data-ds="' + d.id + '">' + M.SHEETS.concat(M.SHEETS.indexOf(d.sheet) < 0 ? [d.sheet] : []).map(function (s) { return '<option' + (d.sheet === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></td>' +
+          '<td><select data-ds="' + d.id + '">' + M.SHEETS.concat(M.SHEETS.indexOf(d.sheet) < 0 ? [d.sheet] : []).map(function (s) { return '<option value="' + esc(s) + '"' + (d.sheet === s ? ' selected' : '') + '>' + (s === 'InCharge' ? 'Crew in charge' : s) + '</option>'; }).join('') + '</select></td>' +
           M.KINDS.map(function (k) { return '<td>' + times(k) + '</td>'; }).join('') +
           '<td><div class="tgts">' + M.KINDS.map(function (k) { return '<input type="number" min="0" max="99" data-tg="' + d.id + '" data-kind="' + k + '" value="' + ((d.target || {})[k] || '') + '" title="Target on ' + kindWord(k) + 's"' + (on[k] === false ? ' disabled' : '') + '>'; }).join('') + '</div></td>' +
           '<td><select data-dh="' + d.id + '"><option value="0"' + (!d.half ? ' selected' : '') + '>Either half</option><option value="1"' + (d.half === 1 ? ' selected' : '') + '>Left half</option><option value="2"' + (d.half === 2 ? ' selected' : '') + '>Right half</option></select></td>' +
@@ -1596,7 +1611,6 @@
       change(function () { delete S.duties[did]; M.dutyList(S).forEach(function (x, k) { x.order = k; }); }); return;
     }
     if (t.hasAttribute('data-crew') && t.classList.contains('crew')) {
-      if (t.classList.contains('ic')) return openCard(t.getAttribute('data-crew'), 'profile');
       if (t.classList.contains('na')) { toast(name(t.getAttribute('data-crew')) + ' is not available on this day.'); return; }
       var ck = t.getAttribute('data-crew'), several = e.ctrlKey || e.metaKey || e.shiftKey || ui.multi;
       if (several) {

@@ -22,7 +22,7 @@ function build() {
   const ds = M.dutyList(S);
   let i = 0;
   ds.forEach(d => {
-    if (!d.ranges.port.length) return;
+    if (!d.ranges.port.length || d.sheet === 'InCharge') return;
     for (let k = 0; k < 2 && i < NAMES.length; k++, i++) M.addAssign(S, '2026-12-06', 'c' + i, d.id);
   });
   const day = S.days['2026-12-06'];

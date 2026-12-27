@@ -13,7 +13,7 @@ function day(n, stations) {
   const S = M.empty();
   for (let i = 0; i < n; i++) S.crew['c' + i] = { id: 'c' + i, name: LAST[i % LAST.length] + (i >= LAST.length ? ' ' + LAST[(i * 7) % LAST.length] : '') + ', ' + FIRST[i % FIRST.length], fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
   M.newDay(S, ISO, 'port', 'St Lucia');
-  const ds = M.dutyList(S).filter(d => d.ranges.port.length);
+  const ds = M.dutyList(S).filter(d => d.ranges.port.length && d.sheet !== 'InCharge');
   for (let i = 0; i < n; i++) {
     const d = stations && i < 40 ? ds.find(x => x.name === 'BREAKFAST MDR') : ds[i % ds.length];
     const a = M.addAssign(S, ISO, 'c' + i, d.id);

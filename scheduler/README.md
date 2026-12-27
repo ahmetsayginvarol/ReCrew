@@ -61,12 +61,13 @@ It is one offline file, `dist/ReCrewScheduler.html`. It opens from disk in Edge 
   - **Skills:** tick what the person is good at, from preset skills in six groups: Guest service (Welcoming, Greeter, Smiley …), Sales (Upseller …), Pace & teamwork (Fast …), Know-how (Knowledgeable …), Leadership, Languages. A skill not in the list can be typed and added with its group. The skills show at the top of the card, as a column in the Roster, and the crew list search finds people by skill (e.g. "upsell"). Templates → Skills renames, adds or deletes skills (a deleted one is taken off everyone; "Restore the presets" puts back deleted presets). Saves with the first presets (posts, safety …) get the new ones; old ones that someone has ticked stay.
   - **Work & hours:** hours in the last 7 and 30 days, days worked since sign-on, days off; a bar chart of the hours of each of the 28 days up to the day on the board (dinner included; hover a day for its figure); the duties done and how often; and every planned day with its duties, hours, stations and dinner. A day there opens that day.
 - **Two places in a day** (right-click a person on the timeline, a bar, or a name on the station chart): "Add second duty" lists the duties of the day not yet theirs, the other location (MDR or W.F.M) first, each with its hours and an "overlaps" mark. A duty that overlaps opens the times to trim. The same menu edits the duty that was clicked, takes the person off it, or opens Day details, which also has an "Add a duty" list for touch screens.
-- **Crew in charge** of a venue (crew card → Profile: tick **Crew in charge** and write what of, e.g. Crown Grill) are not on this schedule.
-  - Their duties from the day open on come off (earlier days stay as they were); Undo puts them back.
-  - They can't be put on a duty in any way (drag, pick, copy a day, Switch team), and the checks say so if one is left somewhere.
-  - In the crew list they are in their own **CREW IN CHARGE** group at the bottom, with the venue; a click opens their card. The Roster shows an "in charge" tag.
-  - The printed crew list ends with a **CREW IN CHARGE** heading and them, each with IN CHARGE · the venue.
-  - Untick to put them back on the schedule; the venue is remembered.
+- **Crew in charge** of a venue (crew card → Profile: tick **Crew in charge** and write what of, e.g. Crown Grill) are off this schedule on every day until it is unticked.
+  - Their duties from the open day on come off (earlier days stay as they were); Undo puts them back.
+  - They can be scheduled only on the duties of the **CREW IN CHARGE** page (a fifth template beside MDR, W.F.M and Others; Templates → page "Crew in charge"). It comes with one duty, CREW IN CHARGE ON DUTY 06:30-10:30 & 11:30-14:30, to rename or change; add more as needed. Those duties are for the crew in charge only.
+  - Anywhere else (drag, pick, copy a day, Switch team, second duty) they are refused with the reason, and the checks flag one left on another duty (or a regular crew member on a CREW IN CHARGE duty).
+  - In the crew list they are in their own **CREW IN CHARGE** group at the bottom, with the venue; they can be picked and dragged like everyone. The Roster shows an "in charge" tag.
+  - Printed: a CREW IN CHARGE duty page when one of them is on it, and the crew list ends with a **CREW IN CHARGE** heading: their duties and timeline, or IN CHARGE · the venue.
+  - Untick to put them back on the schedule (their CREW IN CHARGE duties from the open day on come off); the venue is remembered.
 - **Click a duty** in the list above the timeline (with nobody picked):
   - When people are on it, the timeline scrolls down to them and their rows flash.
   - When nobody is on it, a card opens: its page, today's hours and manning ("Nobody yet · 0 of 4 needed"), its hours for sea, port and turnaround days, how to man it, and **Edit in Templates…**, which opens Templates at that duty.
