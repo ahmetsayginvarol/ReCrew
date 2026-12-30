@@ -728,6 +728,30 @@
       Object.keys(bySheet).forEach(function (sh) { out.warnings.push('Not read: the rest of sheet "' + sh + '" (' + bySheet[sh].groups + ' more groups, ' + bySheet[sh].crew + ' crew): it is the ' + tableSheets[sh] + ' schedule.'); });
       out.skippedServices.forEach(function (x) { out.warnings.push('Not read: "' + x.title + '" (' + x.sheet + ', ' + x.crew + ' crew) ' + (x.stations ? 'already has stations assigned on the schedule, so it belongs to another dining room.' : 'names the other dining room (' + x.room + ').')); });
     }
+    /* a copy of the names far to the right of the page (past three or more empty columns: someone's working
+       copy, off the printout) is not more crew: without this, a section heading such as "WFM SERVICE ON DUTY
+       11:00 - 16:00" collects the copy and mixes two shifts into one group */
+    (function () {
+      function nk(n) { return String(n).toLowerCase().replace(/[^a-zà-ÿ ]+/g, ' ').split(' ').filter(Boolean).sort().join(' '); }
+      var sheets = {}; out.entries.forEach(function (e) { if (e.col != null) (sheets[e.sheet] = sheets[e.sheet] || []).push(e); });
+      Object.keys(sheets).forEach(function (sh) {
+        var es = sheets[sh], used = {};
+        es.forEach(function (e) { used[e.col] = 1; });
+        var cols = Object.keys(used).map(Number).sort(function (a, b) { return a - b; }), cut = null;
+        for (var i = 1; i < cols.length; i++) if (cols[i] - cols[i - 1] - 1 >= 3) { cut = cols[i]; break; }
+        if (cut == null) return;
+        var inside = {}, far = es.filter(function (e) { return e.col >= cut; });
+        es.forEach(function (e) { if (e.col < cut) inside[nk(e.name)] = 1; });
+        var dup = far.filter(function (e) { return inside[nk(e.name)]; });
+        if (!far.length || dup.length < 0.8 * far.length) return;
+        var drop = {}; far.forEach(function (e) { drop[e.id] = 1; });
+        out.entries = out.entries.filter(function (e) { return !drop[e.id]; });
+        out.blocks = out.blocks.filter(function (b) { return b.sheet !== sh || out.entries.some(function (e) { return e.blockKey === b.key && !e.lead; }) || !out.entries.some(function (e) { return e.blockKey === b.key; }) && !far.some(function (e) { return e.blockKey === b.key; }); });
+        out.entries = out.entries.filter(function (e) { return out.blocks.some(function (b) { return b.key === e.blockKey; }) || /ungrouped/.test(e.blockKey); });
+        var L = function (c) { var s = ''; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; };
+        out.warnings.push('Not read: ' + far.length + ' names in column ' + L(cut) + ' and further right on "' + sh + '": a copy of crew already listed on the page.');
+      });
+    })();
     /* the same crew listed a second time under a duty with no hours of its own ("BBX Pantry Cleaning 1/2 hour
        Check off with BBOX manager" under the breakfast crew) is a side duty, not another shift: they stay in
        their own group, and that group is told about the duty */

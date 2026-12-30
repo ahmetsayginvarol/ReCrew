@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.9';
+  var KEY = 'crewAssigner.v1', VERSION = '3.9.1';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -441,15 +441,19 @@
     var t = String(b.title || ''), m = t.match(TR_G);
     if (!m && b.timeFrom) m = String(b.timeFrom).match(TR_G);   /* hours taken from the same duty written elsewhere */
     if (!m) return '';
-    var lo = 1e9, hi = -1, fmt = function (x) { var h = Math.floor(x / 60) % 24, mi = x % 60; return ('0' + h).slice(-2) + ':' + ('0' + mi).slice(-2); }, endless = false;
+    var lo = 1e9, hi = -1, fmt = function (x) { var h = Math.floor(x / 60) % 24, mi = x % 60; return ('0' + h).slice(-2) + ':' + ('0' + mi).slice(-2); }, endless = false, parts = [];
     m.forEach(function (x) {
       var p = x.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?[^\d]*(?:(\d{1,2})\s*[:.]\s*(\d{2})\s*(am|pm)?)?/i); if (!p) return;
       var a, z = null;
       if (p[4]) { var rr = rangeMins(p[1], p[2], p[3], p[4], p[5], p[6]); a = rr[0]; z = rr[1]; } else a = mins(p[1], p[2], p[3]);
-      if (z === null) endless = true;
+      if (z === null) endless = true; else parts.push([a, z]);
       lo = Math.min(lo, a); if (z !== null) hi = Math.max(hi, z);
     });
     if (lo === 1e9) return '';
+    /* a split shift shows its break: "09:30–11:00 & 11:30–16:00", not one long "09:30–16:00" */
+    parts.sort(function (x, y) { return x[0] - y[0]; });
+    if (!endless && parts.length >= 2 && parts.every(function (p, i) { return !i || p[0] > parts[i - 1][1]; }))
+      return parts.map(function (p) { return fmt(p[0]) + '–' + fmt(p[1]); }).join(' & ');
     return fmt(lo) + (hi > lo ? '–' + fmt(hi) : (endless ? '–end' : ''));
   }
   function groupStart(b) { var h = groupHours(b).match(/^(\d{2}):(\d{2})/); return h ? +h[1] * 60 + +h[2] : firstMins(b.title); }
