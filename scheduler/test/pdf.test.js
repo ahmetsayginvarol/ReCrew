@@ -85,6 +85,7 @@ test('the crew list: one line a person A-Z with duties, station, hours, a timeli
   const S = day(70, true);
   const lm = M.dutyList(S).find(x => x.name === 'LUNCH MDR').id;
   M.addAssign(S, ISO, 'c2', lm);                         /* a second duty */
+  S.crew.med = { id: 'med', name: 'Bed, Medical', position: 'Waiter', medOff: { until: '2026-12-08T09:00', from: '2026-12-01' }, fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
   S.crew.ic = { id: 'ic', name: 'Zed, In Charge', position: 'Head Waiter', inCharge: true, inChargeOf: 'Crown Grill', fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
   S.crew.off = { id: 'off', name: 'Aaron, Day Off', position: 'WTR', fromList: true, active: true, daysOff: [ISO], aliases: [], notes: '' };
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -95,10 +96,11 @@ test('the crew list: one line a person A-Z with duties, station, hours, a timeli
   assert.strictEqual(PDF.layout(S, ISO, { doc, pages: { duties: false, crew: true } }).length, crew.length);
   const ops = crew.flatMap(p => p.ops);
   const names = ops.filter(o => o.kind === 'cname').map(o => o.full);
-  assert.strictEqual(names.length, 72, 'everyone once, the day off and in charge too');
+  assert.strictEqual(names.length, 73, 'everyone once, the day off, medical off and in charge too');
   const az = names.slice(0, -1);
   assert.deepStrictEqual(az, az.slice().sort((a, b) => a.localeCompare(b)), 'A-Z');
   assert.ok(ops.some(o => o.kind === 'off' && o.full === 'Aaron, Day Off' && o.v === 'DAY OFF'));
+  assert.ok(ops.some(o => o.kind === 'med' && o.full === 'Bed, Medical' && /MEDICAL OFF\s+·\s+UNTIL TUE 8 DEC 09:00/.test(o.v)), 'medical off');
   /* crew in charge: under their own heading, at the very end */
   assert.strictEqual(ops.filter(o => o.kind === 'ichead').length, 1);
   assert.ok(ops.some(o => o.kind === 'ic' && o.full === 'Zed, In Charge' && /IN CHARGE\s+·\s+CROWN GRILL/.test(o.v)));

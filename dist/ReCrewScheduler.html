@@ -367,6 +367,12 @@ table.stc td.sl.s0 select{text-align:right;text-align-last:right}
 .icbox{border:1px solid #f0dcbc;background:#fffaf1;border-radius:8px;padding:4px 10px 8px;margin:12px 0 4px}
 .icbox input[type=text]{width:100%;margin-top:4px}.icbox small{display:block;margin-top:4px;font-size:11.5px}
 .tag.ic{background:#fdf3e3;color:#8a4b0f}
+
+/* medical off */
+.medbox{border:1px solid #f3c7c3;background:#fff6f5;border-radius:8px;padding:4px 10px 8px;margin:12px 0 4px}
+.medrow{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;margin-top:4px}
+.medrow label{font-weight:600;font-size:13px}.medrow input{max-width:240px}.medrow small{grid-column:1/-1;font-size:11.5px}
+.crew .medsub{color:#b42318;font-weight:600}
 </style>
 </head>
 <body>
@@ -2385,6 +2391,29 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (!h || (h[0] === S.settings.dinner.from && h[1] === S.settings.dinner.to)) delete day.dinnerHours[crewId];
     else day.dinnerHours[crewId] = [h[0], h[1]];
   }
+  /* medical off: from the day it was ticked until a date and time ("2027-01-02T12:00"). Whole days before the
+     last one are off; on the last day, duties that start before that time are not allowed. */
+  function medUntil(p) {
+    var m = p && p.medOff && String(p.medOff.until || '').match(/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/);
+    return m ? { iso: m[1], min: m[2] ? +m[2] * 60 + +m[3] : 0, from: p.medOff.from || '' } : null;
+  }
+  function medicalOn(p, iso) { var u = medUntil(p); return !!u && iso >= u.from && (iso < u.iso || (iso === u.iso && u.min > 0)); }
+  /* the minute of the day from which they may work again on that day (0: all day off before it, 1440: off all day) */
+  function medicalFrom(p, iso) { var u = medUntil(p); if (!u || iso < u.from || iso > u.iso) return 0; return iso < u.iso ? 1440 : u.min; }
+  function medicalText(p) { var u = medUntil(p); return u ? T.dateText(u.iso) + (u.min ? ' ' + T.fmt(u.min) : '') : ''; }
+  function setMedical(S, crewId, on, until, fromIso) {
+    var p = S.crew[crewId], out = { days: [] }; if (!p) return out;
+    if (!on) { delete p.medOff; return out; }
+    p.medOff = { until: until, from: fromIso || '' };
+    Object.keys(S.days).forEach(function (iso) {
+      var cut = medicalFrom(p, iso); if (!cut) return;
+      var day = S.days[iso], n = day.assigns.length;
+      day.assigns = day.assigns.filter(function (a) { return a.crew !== crewId || !a.ranges.some(function (r) { return r[0] < cut; }); });
+      if (day.assigns.length < n) { out.days.push(iso); tidyStations(S, iso); }
+    });
+    out.days.sort();
+    return out;
+  }
   /* crew in charge of a venue: off this schedule from a day on (their duties from then on come off) */
   function setInCharge(S, crewId, on, venue, fromIso) {
     var p = S.crew[crewId], out = { days: [] }; if (!p) return out;
@@ -2401,6 +2430,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   function available(S, p, iso, dutyId) {
     if (!p) return { ok: false, why: 'unknown' };
     if (p.active === false && p.fromList) return { ok: false, why: 'left' };
+    if (medicalFrom(p, iso) >= 1440) return { ok: false, why: 'medical' };
     /* crew in charge of a venue are not on this schedule */
     if (p.inCharge && !(dutyId && isInChargeDuty(S, dutyId))) return { ok: false, why: 'incharge' };
     /* and the CREW IN CHARGE page's duties are theirs only */
@@ -2620,10 +2650,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (!av.ok && av.why === 'incharge' && people[cid].every(function (a) { return isInChargeDuty(S, a.duty); })) av = { ok: true };
       if (av.ok && p && !p.inCharge && people[cid].some(function (a) { return isInChargeDuty(S, a.duty); })) av = { ok: false, why: 'notincharge' };
       if (!av.ok) {
-        var txt = { notincharge: 'is on a CREW IN CHARGE duty but is not crew in charge (tick it on their card)', incharge: 'is crew in charge' + (p && p.inChargeOf ? ' of ' + p.inChargeOf : '') + ' and not on this schedule', unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
+        var txt = { medical: 'is medical off (until ' + medicalText(p) + ')', notincharge: 'is on a CREW IN CHARGE duty but is not crew in charge (tick it on their card)', incharge: 'is crew in charge' + (p && p.inChargeOf ? ' of ' + p.inChargeOf : '') + ' and not on this schedule', unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
         var bad = people[cid].filter(function (a) { return av.why === 'incharge' ? !isInChargeDuty(S, a.duty) : av.why === 'notincharge' ? isInChargeDuty(S, a.duty) : true; })[0] || people[cid][0];
         out.push({ rule: av.why, sev: 'hard', crew: cid, text: name + ' ' + txt + '.', assign: bad.id });
       }
+      /* medical off until a time on this day: nothing may start before it */
+      var mf = p ? medicalFrom(p, iso) : 0;
+      if (av.ok && mf > 0 && mf < 1440) people[cid].forEach(function (a) {
+        if (a.ranges.some(function (r) { return r[0] < mf; })) out.push({ rule: 'medical', sev: 'hard', crew: cid, text: name + ' is medical off until ' + T.fmt(mf) + ' today but starts ' + (S.duties[a.duty] ? S.duties[a.duty].name : 'a duty') + ' at ' + T.fmt(a.ranges[0][0]) + '.', assign: a.id });
+      });
       /* two places at once, dinner included */
       var iv = workOf(S, cid, dn, dn).sort(function (x, y) { return x.a - y.a; });
       for (var i = 0; i < iv.length; i++) for (var j = i + 1; j < iv.length; j++) {
@@ -2658,7 +2693,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     return out;
   }
   var RULE_NAMES = { rest24: '10 h rest in 24 h', split: 'Rest in 2 periods', rest7d: '77 h rest in 7 days', gap14: 'Max 14 h without rest',
-    clash: 'Two places at once', dayoff: 'Day off', notyet: 'Not on board yet', signedoff: 'Signed off', left: 'Left the list', unknown: 'Unknown person', leaving: 'Signs off soon', nostation: 'No station', twostations: 'Two places', emptystation: 'Empty station', incharge: 'Crew in charge', notincharge: 'Not crew in charge' };
+    clash: 'Two places at once', dayoff: 'Day off', notyet: 'Not on board yet', signedoff: 'Signed off', left: 'Left the list', unknown: 'Unknown person', leaving: 'Signs off soon', nostation: 'No station', twostations: 'Two places', emptystation: 'Empty station', medical: 'Medical off', incharge: 'Crew in charge', notincharge: 'Not crew in charge' };
 
   /* headcount per duty per slot, with the target inside the duty's own hours */
   function coverage(S, iso, slot) {
@@ -2875,7 +2910,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     });
   }
 
-  var api = { setInCharge: setInCharge, isInChargeDuty: isInChargeDuty, SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { setMedical: setMedical, medicalOn: medicalOn, medicalFrom: medicalFrom, medicalText: medicalText, setInCharge: setInCharge, isInChargeDuty: isInChargeDuty, SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };
@@ -3336,6 +3371,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     });
     M.crewList(S).forEach(function (p) {
       if (by[p.id] || p.inCharge) return;
+      if (M.medicalFrom(p, iso) >= 1440 && !(p.signOn && iso < p.signOn) && !(p.signOff && iso > p.signOff)) { out.push({ cid: p.id, name: p.name, pos: p.position || '', off: true, med: 'MEDICAL OFF  ·  UNTIL ' + M.medicalText(p).toUpperCase(), duties: [] }); return; }
       if ((p.daysOff || []).indexOf(iso) >= 0 && !(p.signOn && iso < p.signOn) && !(p.signOff && iso > p.signOff)) out.push({ cid: p.id, name: p.name, pos: p.position || '', off: true, duties: [] });
     });
     out.sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -3428,7 +3464,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           o.push({ t: 'text', x: g.duties, y: nb, s: icf.s, f: 'InterBold', c: '#8a4b0f', v: icf.t, cs: 0.3, kind: 'ic', full: r.name });
           o.push({ t: 'text', x: g.hoursR, y: nb, s: s * 0.86, f: 'Inter', c: FAINT, v: '-', a: 'right' });
         } else if (r.off) {
-          o.push({ t: 'text', x: g.duties, y: nb, s: s * 0.86, f: 'InterBold', c: '#8a4b0f', v: 'DAY OFF', cs: 0.4, kind: 'off', full: r.name });
+          var ot = fitText(meas, r.med || 'DAY OFF', 'InterBold', s * 0.86, CREW_COLS.duties + g.tlw);
+          o.push({ t: 'text', x: g.duties, y: nb, s: ot.s, f: 'InterBold', c: r.med ? '#b42318' : '#8a4b0f', v: ot.t, cs: 0.4, kind: r.med ? 'med' : 'off', full: r.name });
           o.push({ t: 'text', x: g.hoursR, y: nb, s: s * 0.86, f: 'Inter', c: FAINT, v: '-', a: 'right' });
         } else {
           var all = r.duties.map(function (d) { return d.text; }).join('  /  ');
@@ -3460,8 +3497,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         y += h;
       });
       o.push({ t: 'line', x1: PAGE.m, y1: y, x2: PAGE.w - PAGE.m, y2: y, c: LINE, lw: 0.3 });
-      var n = rows.filter(function (r) { return !r.head && !r.ic && !r.icPos; }).length, off = rows.filter(function (r) { return r.off; }).length, nic = rows.filter(function (r) { return r.ic || r.icPos; }).length;
-      if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + (nic ? '  ·  ' + nic + ' in charge' : '') + '  ·  Total: breakfast and lunch hours, dinner not included' });
+      var n = rows.filter(function (r) { return !r.head && !r.ic && !r.icPos; }).length, off = rows.filter(function (r) { return r.off && !r.med; }).length, nmed = rows.filter(function (r) { return r.med; }).length, nic = rows.filter(function (r) { return r.ic || r.icPos; }).length;
+      if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off - nmed) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + (nmed ? '  ·  ' + nmed + ' medical off' : '') + (nic ? '  ·  ' + nic + ' in charge' : '') + '  ·  Total: breakfast and lunch hours, dinner not included' });
       return { sheet: 'Crew', ops: pageFrame(sheet, iso, day, pi, pick.pages.length, meas, opts.printedAt).concat(o), size: s };
     });
   }
@@ -4592,6 +4629,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   function crewStatus(p) {
     var av = M.available(S, p, ui.iso);
     if (!av.ok && av.why === 'incharge') { var av2 = M.available(S, Object.assign({}, p, { inCharge: false }), ui.iso); if (!av2.ok) av = av2; }
+    if (!av.ok && av.why === 'medical') return { ok: false, tag: 'medical off', sub: 'until ' + M.medicalText(p) };
+    var mf = M.medicalFrom(p, ui.iso);
+    if (av.ok && mf > 0 && mf < 1440) return { ok: true, tag: 'medical', sub: 'medical off until ' + T.fmt(mf) + ' today', warn: true };
     if (!av.ok) return { ok: false, tag: { incharge: 'in charge', dayoff: 'day off', notyet: 'signs on ' + T.dateText(p.signOn), signedoff: 'signed off', left: 'left the list' }[av.why] || av.why };
     if (p.signOff && p.signOff <= T.addDays(ui.iso, 6)) return { ok: true, tag: 'off ' + T.dateText(p.signOff), warn: true };
     return { ok: true };
@@ -4615,7 +4655,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var item = function (p) {
       var st = crewStatus(p);
       return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '') + (skillsOf(p).length ? '\nSkills: ' + skillsOf(p).join(', ') : '')) + '">' +
-        '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 ? '<div class="pos">' + esc(p.position || '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
+        '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 || st.sub ? '<div class="pos">' + esc(p.position || '') + (st.sub ? '<span class="medsub">' + (p.position ? ' · ' : '') + esc(st.sub) + '</span>' : '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
         (on[p.id] ? '<span class="tag ok">on</span>' : '') + (st.tag ? '<span class="tag ' + (st.ok ? 'warn' : 'bad') + '">' + esc(st.tag) + '</span>' : '') + '</div>';
     };
     /* on a station screen the list comes in two sections, waiters and junior waiters (then everyone else) */
@@ -4701,7 +4741,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (ps.length === 1) { assign(ps[0], dutyId); clearPicks(); render(); return; }
     var res;
     change(function () { res = M.assignMany(S, ui.iso, ps, dutyId); clearPicks(); });
-    var why = { notincharge: 'not crew in charge', incharge: 'crew in charge: CREW IN CHARGE page only', already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
+    var why = { medical: 'medical off', notincharge: 'not crew in charge', incharge: 'crew in charge: CREW IN CHARGE page only', already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
     toast(res.added.length + ' → ' + x.name + (res.skipped.length ? '. Not added: ' + res.skipped.map(function (k) { return name(k.crew) + ' (' + (why[k.why] || k.why) + ')'; }).join('; ') : '') + '.', res.skipped.length ? 8000 : 3500);
   }
   /* several picked onto the chart: this place, then the next open empty places in order */
@@ -5088,7 +5128,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var to = d ? ui.iso : T.today(), tot = M.crewTotals(S, cid, to), hist = M.crewHistory(S, cid);
     var own = p.own || {}, offs = (p.daysOff || []).slice().sort();
     tab = tab === 'day' && !d ? 'profile' : (tab || 'profile');
-    var st = M.available(S, p, to), stTag = p.active === false ? '<span class="tag bad">left the list</span>' : !st.ok ? '<span class="tag bad">' + esc({ dayoff: 'day off', notyet: 'not on board yet', signedoff: 'signed off' }[st.why] || st.why) + '</span>' : '<span class="tag ok">on board</span>';
+    var st = M.available(S, p, to), stTag = p.active === false ? '<span class="tag bad">left the list</span>' : !st.ok ? '<span class="tag bad">' + esc({ medical: 'medical off until ' + M.medicalText(p), incharge: 'crew in charge', dayoff: 'day off', notyet: 'not on board yet', signedoff: 'signed off' }[st.why] || st.why) + '</span>' : '<span class="tag ok">on board</span>';
     var head = '<div class="cardhead"><div><div class="muted" style="font-size:12.5px">' + esc([p.position, p.department, p.nationality].filter(Boolean).join(' · ') || 'No details yet') + '</div>' +
       ((p.skills || []).length ? '<div class="skillrow">' + p.skills.map(function (k) { return M.skillName(S, k); }).filter(Boolean).map(function (n) { return '<span class="tag skill">' + esc(n) + '</span>'; }).join('') + '</div>' : '') + '</div><div>' + stTag + (!p.fromList ? ' <span class="tag warn">not on the master list</span>' : '') + '</div></div>' +
       '<div class="seg cardtabs">' + [['day', 'This day', !!d], ['profile', 'Profile', true], ['skills', 'Skills' + ((p.skills || []).length ? ' · ' + p.skills.length : ''), true], ['history', 'Work & hours', true]].filter(function (x) { return x[2]; }).map(function (x) { return '<button type="button" data-dlg="tab:' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
@@ -5108,6 +5148,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     var profHtml = '<div class="two">' + PROFILE.map(function (f) {
       return '<div><label class="f" for="cp_' + f[0] + '">' + f[1] + (own[f[0]] ? ' <span class="tag" title="Edited here: the master list does not change it">✎ kept</span>' : '') + '</label><input type="' + (f[2] || 'text') + '" id="cp_' + f[0] + '" value="' + esc(p[f[0]] || '') + '"></div>';
     }).join('') + '</div>' +
+      '<div class="medbox"><label class="f"><input type="checkbox" id="cpMed"' + (p.medOff ? ' checked' : '') + '> <b>Medical off</b></label>' +
+      '<div class="medrow"' + (p.medOff ? '' : ' hidden') + '><label for="cpMedTo">Off until</label><input type="datetime-local" id="cpMedTo" step="900" value="' + esc(p.medOff ? String(p.medOff.until).slice(0, 16) : '') + '">' +
+      '<small class="muted">Not on the schedule from ' + esc(T.dateText(p.medOff && p.medOff.from ? p.medOff.from : ui.iso)) + ' until then: their duties in that time come off, and on the last day nothing may start before the time. It ends by itself.</small></div></div>' +
       '<div class="icbox"><label class="f"><input type="checkbox" id="cpIc"' + (p.inCharge ? ' checked' : '') + '> <b>Crew in charge</b> of a venue: not on this schedule</label>' +
       '<input type="text" id="cpIcOf" placeholder="In charge of, e.g. Crown Grill, Sabatini\'s, Vines" value="' + esc(p.inChargeOf || '') + '"' + (p.inCharge ? '' : ' disabled') + '>' +
       '<small class="muted">Off the schedule on every day until this is unticked: they go to the CREW IN CHARGE group of the crew list, and their duties from ' + esc(T.dateText(ui.iso)) + ' on come off. They can still be scheduled on the duties of the CREW IN CHARGE page (Templates).</small></div>' +
@@ -5172,6 +5215,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         var skOn = $$('#dlg input[data-skill]').filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-skill'); });
         var skNew = $$('#dlg input[data-newskill]').filter(function (x) { return x.checked; }).map(function (x) { return [x.getAttribute('data-newskill'), x.getAttribute('data-group')]; });
         var addOff = $('#cpAddOff').value, notes = $('#cpNotes').value, dinner = $('#cpDin').checked;
+        var medOn = $('#cpMed').checked, medTo = $('#cpMedTo').value, medWas = S.crew[cid].medOff, medOut = null;
+        if (medOn && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(medTo)) { toast('Set the date and time they are off until.'); $('#cpMedTo').focus(); return; }
+        if (medOn && medTo.slice(0, 10) < ui.iso) { toast('Off until must be after ' + T.dateText(ui.iso) + '.'); $('#cpMedTo').focus(); return; }
         var icOn = $('#cpIc').checked, icOf = $('#cpIcOf').value.trim(), icWas = !!S.crew[cid].inCharge, icOut = null;
         if (icOn && !icOf) { toast('Write what they are in charge of (the venue).'); $('#cpIcOf').focus(); return; }
         var din = $('#cdDin') ? $('#cdDin').value : null, offToday = $('#cdOff') ? $('#cdOff').checked : null, add = $('#cdAdd') ? $('#cdAdd').value : '';
@@ -5186,6 +5232,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             if (q.fromList) { q.own = q.own || {}; q.own[k] = true; }
           });
           q.dinner = dinner; q.notes = notes;
+          if (medOn !== !!medWas || (medOn && medWas && medTo !== String(medWas.until).slice(0, 16))) medOut = M.setMedical(S, cid, medOn, medTo, medWas && medOn ? medWas.from || ui.iso : ui.iso);
           if (icOn !== icWas || (icOn && icOf !== (q.inChargeOf || ''))) icOut = M.setInCharge(S, cid, icOn, icOf, ui.iso);
           skNew.forEach(function (x) { var k = M.addSkill(S, x[0], x[1]); if (k && skOn.indexOf(k.id) < 0) skOn.push(k.id); });
           /* in the list's order */
@@ -5195,7 +5242,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           q.daysOff = ol.sort();
           if (din !== null) { var dd = day(); dd.dinner = dd.dinner || {}; if (din === 'default') delete dd.dinner[cid]; else dd.dinner[cid] = din === 'yes'; }
         });
-        if (icOut && icOn && !icWas) toast(name(cid) + ' is now crew in charge of ' + icOf + '.' + (icOut.days.length ? ' Taken off the schedule on ' + icOut.days.length + ' day' + (icOut.days.length > 1 ? 's' : '') + ' (Undo puts them back).' : ''), 6500);
+        if (medOut && medOn) toast(name(cid) + ' is medical off until ' + M.medicalText(S.crew[cid]) + '.' + (medOut.days.length ? ' Taken off the schedule on ' + medOut.days.length + ' day' + (medOut.days.length > 1 ? 's' : '') + ' (Undo puts them back).' : ''), 6500);
+        else if (medWas && !medOn) toast(name(cid) + ' is no longer medical off.');
+        else if (icOut && icOn && !icWas) toast(name(cid) + ' is now crew in charge of ' + icOf + '.' + (icOut.days.length ? ' Taken off the schedule on ' + icOut.days.length + ' day' + (icOut.days.length > 1 ? 's' : '') + ' (Undo puts them back).' : ''), 6500);
         else if (icWas && !icOn) toast(name(cid) + ' is back on the schedule.');
         else if (add && !icOn) addSecond(cid, add); else toast('Saved.');
       });
@@ -5550,6 +5599,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       '<table class="grid"><thead><tr><th>Name</th><th>Position</th><th>No.</th><th>Sign on</th><th>Sign off</th><th>Dinner</th><th>Skills</th><th>Days off</th><th>Notes</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
         var st = p.active === false ? '<span class="tag bad">left</span>' : !p.fromList ? '<span class="tag warn">not on list</span>' : '';
+        if (p.medOff && M.medicalFrom(p, T.today()) > 0) st += ' <span class="tag bad" title="Medical off">medical · until ' + esc(M.medicalText(p)) + '</span>';
         if (p.inCharge) st += ' <span class="tag ic" title="Not on this schedule">in charge' + (p.inChargeOf ? ' · ' + esc(p.inChargeOf) : '') + '</span>';
         return '<tr data-crew="' + p.id + '"><td><button type="button" class="link name" data-card="' + p.id + '" title="Open the crew card">' + esc(p.name) + '</button> ' + st + ((p.aliases || []).length ? '<br><span class="muted" style="font-size:11.5px" title="' + esc(p.aliases.join(' / ')) + '">' + p.aliases.length + ' other spelling' + (p.aliases.length > 1 ? 's' : '') + ' known</span>' : '') + '</td>' +
           '<td>' + esc(p.position || '') + '<br><span class="muted" style="font-size:11.5px">' + esc(p.department || '') + '</span></td><td>' + esc(p.empNo || '') + '</td>' +
@@ -6044,6 +6094,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       g.addEventListener('pointerup', onBarUp);
       g.addEventListener('pointercancel', function () { drag = null; render(); });
       $('#dlg').addEventListener('cancel', function () { dlgHandler = null; });
+      document.addEventListener('change', function (e) { if (e.target.id === 'cpMed') { var r = document.querySelector('#dlg .medrow'); r.hidden = !e.target.checked; if (e.target.checked) { var f = $('#cpMedTo'); if (!f.value) f.value = T.addDays(ui.iso, 3) + 'T08:00'; f.focus(); } } });
       document.addEventListener('change', function (e) { if (e.target.id === 'cpIc') { var f = $('#cpIcOf'); f.disabled = !e.target.checked; if (e.target.checked) f.focus(); } });
       $('#dlgForm').addEventListener('submit', function (e) { e.preventDefault(); if (dlgHandler) dlgHandler('ok'); });   /* Enter in a field */
       document.addEventListener('keydown', function (e) {

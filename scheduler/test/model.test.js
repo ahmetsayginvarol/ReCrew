@@ -144,3 +144,26 @@ test('crew in charge of a venue: off the schedule from a day on, their duties fr
   assert.ok(M.available(S, S.crew.a, '2026-12-08').ok, 'back on the schedule');
   assert.strictEqual(S.crew.a.inChargeOf, 'Crown Grill', 'the venue is remembered');
 });
+
+test('medical off until a date and time: whole days off, the last day from that time, ends by itself', () => {
+  const S = M.empty();
+  S.crew.a = { id: 'a', name: 'Sick, Ana', position: 'Waiter', fromList: true, active: true, daysOff: [], aliases: [], notes: '' };
+  const bd = M.dutyList(S).find(d => d.name === 'BREAKFAST MDR').id, lm = M.dutyList(S).find(d => d.name === 'LUNCH MDR').id;
+  for (const iso of ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08']) { M.newDay(S, iso, 'sea', ''); M.addAssign(S, iso, 'a', bd); M.addAssign(S, iso, 'a', lm); }
+  const out = M.setMedical(S, 'a', true, '2026-12-07T11:00', '2026-12-06');
+  assert.deepStrictEqual(out.days, ['2026-12-06', '2026-12-07']);
+  const on = iso => S.days[iso].assigns.filter(x => x.crew === 'a').map(x => S.duties[x.duty].name);
+  assert.deepStrictEqual(on('2026-12-05'), ['BREAKFAST MDR', 'LUNCH MDR'], 'before: as it was');
+  assert.deepStrictEqual(on('2026-12-06'), [], 'a whole day off');
+  assert.deepStrictEqual(on('2026-12-07'), ['LUNCH MDR'], 'the last day: lunch at 11:30 stays, breakfast goes');
+  assert.deepStrictEqual(on('2026-12-08'), ['BREAKFAST MDR', 'LUNCH MDR'], 'after: back');
+  assert.strictEqual(M.available(S, S.crew.a, '2026-12-06').why, 'medical');
+  assert.ok(M.available(S, S.crew.a, '2026-12-07').ok);
+  assert.ok(!M.worksDinner(S, 'a', '2026-12-06'), 'no dinner while off');
+  /* on the last day, a duty before 11:00 is flagged */
+  M.addAssign(S, '2026-12-07', 'a', bd);
+  assert.ok(M.checkDay(S, '2026-12-07').some(p => p.crew === 'a' && p.rule === 'medical' && /until 11:00/.test(p.text)));
+  assert.strictEqual(M.medicalText(S.crew.a), 'Mon 7 Dec 11:00');
+  M.setMedical(S, 'a', false);
+  assert.ok(M.available(S, S.crew.a, '2026-12-06').ok, 'unticked');
+});

@@ -225,6 +225,29 @@
     if (!h || (h[0] === S.settings.dinner.from && h[1] === S.settings.dinner.to)) delete day.dinnerHours[crewId];
     else day.dinnerHours[crewId] = [h[0], h[1]];
   }
+  /* medical off: from the day it was ticked until a date and time ("2027-01-02T12:00"). Whole days before the
+     last one are off; on the last day, duties that start before that time are not allowed. */
+  function medUntil(p) {
+    var m = p && p.medOff && String(p.medOff.until || '').match(/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/);
+    return m ? { iso: m[1], min: m[2] ? +m[2] * 60 + +m[3] : 0, from: p.medOff.from || '' } : null;
+  }
+  function medicalOn(p, iso) { var u = medUntil(p); return !!u && iso >= u.from && (iso < u.iso || (iso === u.iso && u.min > 0)); }
+  /* the minute of the day from which they may work again on that day (0: all day off before it, 1440: off all day) */
+  function medicalFrom(p, iso) { var u = medUntil(p); if (!u || iso < u.from || iso > u.iso) return 0; return iso < u.iso ? 1440 : u.min; }
+  function medicalText(p) { var u = medUntil(p); return u ? T.dateText(u.iso) + (u.min ? ' ' + T.fmt(u.min) : '') : ''; }
+  function setMedical(S, crewId, on, until, fromIso) {
+    var p = S.crew[crewId], out = { days: [] }; if (!p) return out;
+    if (!on) { delete p.medOff; return out; }
+    p.medOff = { until: until, from: fromIso || '' };
+    Object.keys(S.days).forEach(function (iso) {
+      var cut = medicalFrom(p, iso); if (!cut) return;
+      var day = S.days[iso], n = day.assigns.length;
+      day.assigns = day.assigns.filter(function (a) { return a.crew !== crewId || !a.ranges.some(function (r) { return r[0] < cut; }); });
+      if (day.assigns.length < n) { out.days.push(iso); tidyStations(S, iso); }
+    });
+    out.days.sort();
+    return out;
+  }
   /* crew in charge of a venue: off this schedule from a day on (their duties from then on come off) */
   function setInCharge(S, crewId, on, venue, fromIso) {
     var p = S.crew[crewId], out = { days: [] }; if (!p) return out;
@@ -241,6 +264,7 @@
   function available(S, p, iso, dutyId) {
     if (!p) return { ok: false, why: 'unknown' };
     if (p.active === false && p.fromList) return { ok: false, why: 'left' };
+    if (medicalFrom(p, iso) >= 1440) return { ok: false, why: 'medical' };
     /* crew in charge of a venue are not on this schedule */
     if (p.inCharge && !(dutyId && isInChargeDuty(S, dutyId))) return { ok: false, why: 'incharge' };
     /* and the CREW IN CHARGE page's duties are theirs only */
@@ -460,10 +484,15 @@
       if (!av.ok && av.why === 'incharge' && people[cid].every(function (a) { return isInChargeDuty(S, a.duty); })) av = { ok: true };
       if (av.ok && p && !p.inCharge && people[cid].some(function (a) { return isInChargeDuty(S, a.duty); })) av = { ok: false, why: 'notincharge' };
       if (!av.ok) {
-        var txt = { notincharge: 'is on a CREW IN CHARGE duty but is not crew in charge (tick it on their card)', incharge: 'is crew in charge' + (p && p.inChargeOf ? ' of ' + p.inChargeOf : '') + ' and not on this schedule', unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
+        var txt = { medical: 'is medical off (until ' + medicalText(p) + ')', notincharge: 'is on a CREW IN CHARGE duty but is not crew in charge (tick it on their card)', incharge: 'is crew in charge' + (p && p.inChargeOf ? ' of ' + p.inChargeOf : '') + ' and not on this schedule', unknown: 'is not in the crew list', left: 'is no longer on the master list', notyet: 'is not on board yet (signs on ' + (p && p.signOn ? T.dateText(p.signOn) : '') + ')', signedoff: 'has signed off (' + (p && p.signOff ? T.dateText(p.signOff) : '') + ')', dayoff: 'has a day off' }[av.why];
         var bad = people[cid].filter(function (a) { return av.why === 'incharge' ? !isInChargeDuty(S, a.duty) : av.why === 'notincharge' ? isInChargeDuty(S, a.duty) : true; })[0] || people[cid][0];
         out.push({ rule: av.why, sev: 'hard', crew: cid, text: name + ' ' + txt + '.', assign: bad.id });
       }
+      /* medical off until a time on this day: nothing may start before it */
+      var mf = p ? medicalFrom(p, iso) : 0;
+      if (av.ok && mf > 0 && mf < 1440) people[cid].forEach(function (a) {
+        if (a.ranges.some(function (r) { return r[0] < mf; })) out.push({ rule: 'medical', sev: 'hard', crew: cid, text: name + ' is medical off until ' + T.fmt(mf) + ' today but starts ' + (S.duties[a.duty] ? S.duties[a.duty].name : 'a duty') + ' at ' + T.fmt(a.ranges[0][0]) + '.', assign: a.id });
+      });
       /* two places at once, dinner included */
       var iv = workOf(S, cid, dn, dn).sort(function (x, y) { return x.a - y.a; });
       for (var i = 0; i < iv.length; i++) for (var j = i + 1; j < iv.length; j++) {
@@ -498,7 +527,7 @@
     return out;
   }
   var RULE_NAMES = { rest24: '10 h rest in 24 h', split: 'Rest in 2 periods', rest7d: '77 h rest in 7 days', gap14: 'Max 14 h without rest',
-    clash: 'Two places at once', dayoff: 'Day off', notyet: 'Not on board yet', signedoff: 'Signed off', left: 'Left the list', unknown: 'Unknown person', leaving: 'Signs off soon', nostation: 'No station', twostations: 'Two places', emptystation: 'Empty station', incharge: 'Crew in charge', notincharge: 'Not crew in charge' };
+    clash: 'Two places at once', dayoff: 'Day off', notyet: 'Not on board yet', signedoff: 'Signed off', left: 'Left the list', unknown: 'Unknown person', leaving: 'Signs off soon', nostation: 'No station', twostations: 'Two places', emptystation: 'Empty station', medical: 'Medical off', incharge: 'Crew in charge', notincharge: 'Not crew in charge' };
 
   /* headcount per duty per slot, with the target inside the duty's own hours */
   function coverage(S, iso, slot) {
@@ -715,7 +744,7 @@
     });
   }
 
-  var api = { setInCharge: setInCharge, isInChargeDuty: isInChargeDuty, SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
+  var api = { setMedical: setMedical, medicalOn: medicalOn, medicalFrom: medicalFrom, medicalText: medicalText, setInCharge: setInCharge, isInChargeDuty: isInChargeDuty, SHEETS: SHEETS, isWfm: isWfm, roleOf: roleOf, dinnerHours: dinnerHours, setDinnerHours: setDinnerHours, KINDS: KINDS, KIND_NAME: KIND_NAME, hours: hours, newDuty: newDuty, onFrom: onFrom, VERSION: VERSION, rid: rid, empty: empty, upgrade: upgrade, defaultDuties: defaultDuties, dutyList: dutyList, dutyRanges: dutyRanges, crewList: crewList,
     sameRanges: sameRanges, worksDinner: worksDinner, available: available, workOf: workOf, checkDay: checkDay, RULE_NAMES: RULE_NAMES, coverage: coverage,
     addAssign: addAssign, newDay: newDay, planImport: planImport, applyImport: applyImport, sheetLabel: sheetLabel, kindOf: kindOf,
     defaultStations: defaultStations, stationDuties: stationDuties, chart: chart, place: place, setClosed: setClosed, tidyStations: tidyStations, defaultSkills: defaultSkills, SKILL_GROUPS: SKILL_GROUPS, skillName: skillName, addSkill: addSkill, removeSkill: removeSkill, crewHistory: crewHistory, crewTotals: crewTotals, minutesOn: minutesOn, clearDay: clearDay, assignMany: assignMany, copyStations: copyStations, notOn: notOn, switchTeams: switchTeams, readCharts: readCharts, isChart: isChart, importChart: importChart };

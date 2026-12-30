@@ -261,6 +261,7 @@
     });
     M.crewList(S).forEach(function (p) {
       if (by[p.id] || p.inCharge) return;
+      if (M.medicalFrom(p, iso) >= 1440 && !(p.signOn && iso < p.signOn) && !(p.signOff && iso > p.signOff)) { out.push({ cid: p.id, name: p.name, pos: p.position || '', off: true, med: 'MEDICAL OFF  ·  UNTIL ' + M.medicalText(p).toUpperCase(), duties: [] }); return; }
       if ((p.daysOff || []).indexOf(iso) >= 0 && !(p.signOn && iso < p.signOn) && !(p.signOff && iso > p.signOff)) out.push({ cid: p.id, name: p.name, pos: p.position || '', off: true, duties: [] });
     });
     out.sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -353,7 +354,8 @@
           o.push({ t: 'text', x: g.duties, y: nb, s: icf.s, f: 'InterBold', c: '#8a4b0f', v: icf.t, cs: 0.3, kind: 'ic', full: r.name });
           o.push({ t: 'text', x: g.hoursR, y: nb, s: s * 0.86, f: 'Inter', c: FAINT, v: '-', a: 'right' });
         } else if (r.off) {
-          o.push({ t: 'text', x: g.duties, y: nb, s: s * 0.86, f: 'InterBold', c: '#8a4b0f', v: 'DAY OFF', cs: 0.4, kind: 'off', full: r.name });
+          var ot = fitText(meas, r.med || 'DAY OFF', 'InterBold', s * 0.86, CREW_COLS.duties + g.tlw);
+          o.push({ t: 'text', x: g.duties, y: nb, s: ot.s, f: 'InterBold', c: r.med ? '#b42318' : '#8a4b0f', v: ot.t, cs: 0.4, kind: r.med ? 'med' : 'off', full: r.name });
           o.push({ t: 'text', x: g.hoursR, y: nb, s: s * 0.86, f: 'Inter', c: FAINT, v: '-', a: 'right' });
         } else {
           var all = r.duties.map(function (d) { return d.text; }).join('  /  ');
@@ -385,8 +387,8 @@
         y += h;
       });
       o.push({ t: 'line', x1: PAGE.m, y1: y, x2: PAGE.w - PAGE.m, y2: y, c: LINE, lw: 0.3 });
-      var n = rows.filter(function (r) { return !r.head && !r.ic && !r.icPos; }).length, off = rows.filter(function (r) { return r.off; }).length, nic = rows.filter(function (r) { return r.ic || r.icPos; }).length;
-      if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + (nic ? '  ·  ' + nic + ' in charge' : '') + '  ·  Total: breakfast and lunch hours, dinner not included' });
+      var n = rows.filter(function (r) { return !r.head && !r.ic && !r.icPos; }).length, off = rows.filter(function (r) { return r.off && !r.med; }).length, nmed = rows.filter(function (r) { return r.med; }).length, nic = rows.filter(function (r) { return r.ic || r.icPos; }).length;
+      if (pi === pick.pages.length - 1) o.push({ t: 'text', x: PAGE.m, y: y + 4, s: 6.5, f: 'Inter', c: MUTED, v: (n - off - nmed) + ' working' + (off ? '  ·  ' + off + ' day off' : '') + (nmed ? '  ·  ' + nmed + ' medical off' : '') + (nic ? '  ·  ' + nic + ' in charge' : '') + '  ·  Total: breakfast and lunch hours, dinner not included' });
       return { sheet: 'Crew', ops: pageFrame(sheet, iso, day, pi, pick.pages.length, meas, opts.printedAt).concat(o), size: s };
     });
   }

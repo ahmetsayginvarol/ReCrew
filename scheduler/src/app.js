@@ -334,6 +334,9 @@
   function crewStatus(p) {
     var av = M.available(S, p, ui.iso);
     if (!av.ok && av.why === 'incharge') { var av2 = M.available(S, Object.assign({}, p, { inCharge: false }), ui.iso); if (!av2.ok) av = av2; }
+    if (!av.ok && av.why === 'medical') return { ok: false, tag: 'medical off', sub: 'until ' + M.medicalText(p) };
+    var mf = M.medicalFrom(p, ui.iso);
+    if (av.ok && mf > 0 && mf < 1440) return { ok: true, tag: 'medical', sub: 'medical off until ' + T.fmt(mf) + ' today', warn: true };
     if (!av.ok) return { ok: false, tag: { incharge: 'in charge', dayoff: 'day off', notyet: 'signs on ' + T.dateText(p.signOn), signedoff: 'signed off', left: 'left the list' }[av.why] || av.why };
     if (p.signOff && p.signOff <= T.addDays(ui.iso, 6)) return { ok: true, tag: 'off ' + T.dateText(p.signOff), warn: true };
     return { ok: true };
@@ -357,7 +360,7 @@
     var item = function (p) {
       var st = crewStatus(p);
       return '<div class="crew' + (st.ok ? '' : ' na') + (isPicked(p.id) ? ' sel' : '') + '" draggable="' + st.ok + '" data-crew="' + p.id + '" title="' + esc(p.name + (p.position ? ' · ' + p.position : '') + (skillsOf(p).length ? '\nSkills: ' + skillsOf(p).join(', ') : '')) + '">' +
-        '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 ? '<div class="pos">' + esc(p.position || '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
+        '<div class="nm">' + esc(p.name) + (p.position || sq.length > 2 || st.sub ? '<div class="pos">' + esc(p.position || '') + (st.sub ? '<span class="medsub">' + (p.position ? ' · ' : '') + esc(st.sub) + '</span>' : '') + (sq.length > 2 && p.name.toLowerCase().indexOf(sq) < 0 ? skillsOf(p).filter(function (n) { return n.toLowerCase().indexOf(sq) >= 0; }).map(function (n) { return ' <span class="tag skill">' + esc(n) + '</span>'; }).join('') : '') + '</div>' : '') + '</div>' +
         (on[p.id] ? '<span class="tag ok">on</span>' : '') + (st.tag ? '<span class="tag ' + (st.ok ? 'warn' : 'bad') + '">' + esc(st.tag) + '</span>' : '') + '</div>';
     };
     /* on a station screen the list comes in two sections, waiters and junior waiters (then everyone else) */
@@ -443,7 +446,7 @@
     if (ps.length === 1) { assign(ps[0], dutyId); clearPicks(); render(); return; }
     var res;
     change(function () { res = M.assignMany(S, ui.iso, ps, dutyId); clearPicks(); });
-    var why = { notincharge: 'not crew in charge', incharge: 'crew in charge: CREW IN CHARGE page only', already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
+    var why = { medical: 'medical off', notincharge: 'not crew in charge', incharge: 'crew in charge: CREW IN CHARGE page only', already: 'already on it', notimes: 'no times on a ' + kindWord(d.kind) + '', dayoff: 'day off', notyet: 'not on board', signedoff: 'signed off', left: 'left', unknown: 'unknown' };
     toast(res.added.length + ' → ' + x.name + (res.skipped.length ? '. Not added: ' + res.skipped.map(function (k) { return name(k.crew) + ' (' + (why[k.why] || k.why) + ')'; }).join('; ') : '') + '.', res.skipped.length ? 8000 : 3500);
   }
   /* several picked onto the chart: this place, then the next open empty places in order */
@@ -830,7 +833,7 @@
     var to = d ? ui.iso : T.today(), tot = M.crewTotals(S, cid, to), hist = M.crewHistory(S, cid);
     var own = p.own || {}, offs = (p.daysOff || []).slice().sort();
     tab = tab === 'day' && !d ? 'profile' : (tab || 'profile');
-    var st = M.available(S, p, to), stTag = p.active === false ? '<span class="tag bad">left the list</span>' : !st.ok ? '<span class="tag bad">' + esc({ dayoff: 'day off', notyet: 'not on board yet', signedoff: 'signed off' }[st.why] || st.why) + '</span>' : '<span class="tag ok">on board</span>';
+    var st = M.available(S, p, to), stTag = p.active === false ? '<span class="tag bad">left the list</span>' : !st.ok ? '<span class="tag bad">' + esc({ medical: 'medical off until ' + M.medicalText(p), incharge: 'crew in charge', dayoff: 'day off', notyet: 'not on board yet', signedoff: 'signed off' }[st.why] || st.why) + '</span>' : '<span class="tag ok">on board</span>';
     var head = '<div class="cardhead"><div><div class="muted" style="font-size:12.5px">' + esc([p.position, p.department, p.nationality].filter(Boolean).join(' · ') || 'No details yet') + '</div>' +
       ((p.skills || []).length ? '<div class="skillrow">' + p.skills.map(function (k) { return M.skillName(S, k); }).filter(Boolean).map(function (n) { return '<span class="tag skill">' + esc(n) + '</span>'; }).join('') + '</div>' : '') + '</div><div>' + stTag + (!p.fromList ? ' <span class="tag warn">not on the master list</span>' : '') + '</div></div>' +
       '<div class="seg cardtabs">' + [['day', 'This day', !!d], ['profile', 'Profile', true], ['skills', 'Skills' + ((p.skills || []).length ? ' · ' + p.skills.length : ''), true], ['history', 'Work & hours', true]].filter(function (x) { return x[2]; }).map(function (x) { return '<button type="button" data-dlg="tab:' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
@@ -850,6 +853,9 @@
     var profHtml = '<div class="two">' + PROFILE.map(function (f) {
       return '<div><label class="f" for="cp_' + f[0] + '">' + f[1] + (own[f[0]] ? ' <span class="tag" title="Edited here: the master list does not change it">✎ kept</span>' : '') + '</label><input type="' + (f[2] || 'text') + '" id="cp_' + f[0] + '" value="' + esc(p[f[0]] || '') + '"></div>';
     }).join('') + '</div>' +
+      '<div class="medbox"><label class="f"><input type="checkbox" id="cpMed"' + (p.medOff ? ' checked' : '') + '> <b>Medical off</b></label>' +
+      '<div class="medrow"' + (p.medOff ? '' : ' hidden') + '><label for="cpMedTo">Off until</label><input type="datetime-local" id="cpMedTo" step="900" value="' + esc(p.medOff ? String(p.medOff.until).slice(0, 16) : '') + '">' +
+      '<small class="muted">Not on the schedule from ' + esc(T.dateText(p.medOff && p.medOff.from ? p.medOff.from : ui.iso)) + ' until then: their duties in that time come off, and on the last day nothing may start before the time. It ends by itself.</small></div></div>' +
       '<div class="icbox"><label class="f"><input type="checkbox" id="cpIc"' + (p.inCharge ? ' checked' : '') + '> <b>Crew in charge</b> of a venue: not on this schedule</label>' +
       '<input type="text" id="cpIcOf" placeholder="In charge of, e.g. Crown Grill, Sabatini\'s, Vines" value="' + esc(p.inChargeOf || '') + '"' + (p.inCharge ? '' : ' disabled') + '>' +
       '<small class="muted">Off the schedule on every day until this is unticked: they go to the CREW IN CHARGE group of the crew list, and their duties from ' + esc(T.dateText(ui.iso)) + ' on come off. They can still be scheduled on the duties of the CREW IN CHARGE page (Templates).</small></div>' +
@@ -914,6 +920,9 @@
         var skOn = $$('#dlg input[data-skill]').filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-skill'); });
         var skNew = $$('#dlg input[data-newskill]').filter(function (x) { return x.checked; }).map(function (x) { return [x.getAttribute('data-newskill'), x.getAttribute('data-group')]; });
         var addOff = $('#cpAddOff').value, notes = $('#cpNotes').value, dinner = $('#cpDin').checked;
+        var medOn = $('#cpMed').checked, medTo = $('#cpMedTo').value, medWas = S.crew[cid].medOff, medOut = null;
+        if (medOn && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(medTo)) { toast('Set the date and time they are off until.'); $('#cpMedTo').focus(); return; }
+        if (medOn && medTo.slice(0, 10) < ui.iso) { toast('Off until must be after ' + T.dateText(ui.iso) + '.'); $('#cpMedTo').focus(); return; }
         var icOn = $('#cpIc').checked, icOf = $('#cpIcOf').value.trim(), icWas = !!S.crew[cid].inCharge, icOut = null;
         if (icOn && !icOf) { toast('Write what they are in charge of (the venue).'); $('#cpIcOf').focus(); return; }
         var din = $('#cdDin') ? $('#cdDin').value : null, offToday = $('#cdOff') ? $('#cdOff').checked : null, add = $('#cdAdd') ? $('#cdAdd').value : '';
@@ -928,6 +937,7 @@
             if (q.fromList) { q.own = q.own || {}; q.own[k] = true; }
           });
           q.dinner = dinner; q.notes = notes;
+          if (medOn !== !!medWas || (medOn && medWas && medTo !== String(medWas.until).slice(0, 16))) medOut = M.setMedical(S, cid, medOn, medTo, medWas && medOn ? medWas.from || ui.iso : ui.iso);
           if (icOn !== icWas || (icOn && icOf !== (q.inChargeOf || ''))) icOut = M.setInCharge(S, cid, icOn, icOf, ui.iso);
           skNew.forEach(function (x) { var k = M.addSkill(S, x[0], x[1]); if (k && skOn.indexOf(k.id) < 0) skOn.push(k.id); });
           /* in the list's order */
@@ -937,7 +947,9 @@
           q.daysOff = ol.sort();
           if (din !== null) { var dd = day(); dd.dinner = dd.dinner || {}; if (din === 'default') delete dd.dinner[cid]; else dd.dinner[cid] = din === 'yes'; }
         });
-        if (icOut && icOn && !icWas) toast(name(cid) + ' is now crew in charge of ' + icOf + '.' + (icOut.days.length ? ' Taken off the schedule on ' + icOut.days.length + ' day' + (icOut.days.length > 1 ? 's' : '') + ' (Undo puts them back).' : ''), 6500);
+        if (medOut && medOn) toast(name(cid) + ' is medical off until ' + M.medicalText(S.crew[cid]) + '.' + (medOut.days.length ? ' Taken off the schedule on ' + medOut.days.length + ' day' + (medOut.days.length > 1 ? 's' : '') + ' (Undo puts them back).' : ''), 6500);
+        else if (medWas && !medOn) toast(name(cid) + ' is no longer medical off.');
+        else if (icOut && icOn && !icWas) toast(name(cid) + ' is now crew in charge of ' + icOf + '.' + (icOut.days.length ? ' Taken off the schedule on ' + icOut.days.length + ' day' + (icOut.days.length > 1 ? 's' : '') + ' (Undo puts them back).' : ''), 6500);
         else if (icWas && !icOn) toast(name(cid) + ' is back on the schedule.');
         else if (add && !icOn) addSecond(cid, add); else toast('Saved.');
       });
@@ -1292,6 +1304,7 @@
       '<table class="grid"><thead><tr><th>Name</th><th>Position</th><th>No.</th><th>Sign on</th><th>Sign off</th><th>Dinner</th><th>Skills</th><th>Days off</th><th>Notes</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
         var st = p.active === false ? '<span class="tag bad">left</span>' : !p.fromList ? '<span class="tag warn">not on list</span>' : '';
+        if (p.medOff && M.medicalFrom(p, T.today()) > 0) st += ' <span class="tag bad" title="Medical off">medical · until ' + esc(M.medicalText(p)) + '</span>';
         if (p.inCharge) st += ' <span class="tag ic" title="Not on this schedule">in charge' + (p.inChargeOf ? ' · ' + esc(p.inChargeOf) : '') + '</span>';
         return '<tr data-crew="' + p.id + '"><td><button type="button" class="link name" data-card="' + p.id + '" title="Open the crew card">' + esc(p.name) + '</button> ' + st + ((p.aliases || []).length ? '<br><span class="muted" style="font-size:11.5px" title="' + esc(p.aliases.join(' / ')) + '">' + p.aliases.length + ' other spelling' + (p.aliases.length > 1 ? 's' : '') + ' known</span>' : '') + '</td>' +
           '<td>' + esc(p.position || '') + '<br><span class="muted" style="font-size:11.5px">' + esc(p.department || '') + '</span></td><td>' + esc(p.empNo || '') + '</td>' +
@@ -1786,6 +1799,7 @@
       g.addEventListener('pointerup', onBarUp);
       g.addEventListener('pointercancel', function () { drag = null; render(); });
       $('#dlg').addEventListener('cancel', function () { dlgHandler = null; });
+      document.addEventListener('change', function (e) { if (e.target.id === 'cpMed') { var r = document.querySelector('#dlg .medrow'); r.hidden = !e.target.checked; if (e.target.checked) { var f = $('#cpMedTo'); if (!f.value) f.value = T.addDays(ui.iso, 3) + 'T08:00'; f.focus(); } } });
       document.addEventListener('change', function (e) { if (e.target.id === 'cpIc') { var f = $('#cpIcOf'); f.disabled = !e.target.checked; if (e.target.checked) f.focus(); } });
       $('#dlgForm').addEventListener('submit', function (e) { e.preventDefault(); if (dlgHandler) dlgHandler('ok'); });   /* Enter in a field */
       document.addEventListener('keydown', function (e) {

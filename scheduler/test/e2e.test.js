@@ -864,6 +864,46 @@ test('crew in charge: ticked on the crew card, they leave the board and go to th
   assert.ok(!S.crew[cid].inCharge, nm);
 });
 
+test('medical off: ticked on the crew card with an off-until date and time, off the schedule until then', async () => {
+  await page.click('[data-tab="board"]');
+  await page.fill('#dayPick', '2026-12-06'); await page.dispatchEvent('#dayPick', 'change');
+  await page.waitForSelector('#gantt .bar');
+  let S = await state();
+  const cid = S.days['2026-12-06'].assigns.find(a => S.crew[a.crew] && !S.crew[a.crew].inCharge).crew;
+  await page.click('[data-tab="roster"]'); await page.click('#tab-roster [data-card="' + cid + '"]:not([data-cardtab])');
+  await page.waitForSelector('#dlg[open] #cpMed');
+  assert.ok(await page.locator('#dlg .medrow').isHidden(), 'the date waits for the tick');
+  await page.check('#cpMed');
+  assert.ok(await page.locator('#cpMedTo').isVisible());
+  assert.strictEqual(await page.getAttribute('#cpMedTo', 'type'), 'datetime-local');
+  await page.fill('#cpMedTo', '');
+  await dlgButton('Save');
+  assert.ok(await page.locator('#dlg[open]').count(), 'a date and time are needed');
+  await page.fill('#cpMedTo', '2026-12-07T14:00');
+  await page.locator('#dlg').screenshot({ path: path.join(SHOTS, 'medical-card.png') });
+  await dlgButton('Save');
+  S = await state();
+  assert.deepStrictEqual(S.crew[cid].medOff, { until: '2026-12-07T14:00', from: '2026-12-06' });
+  assert.ok(!S.days['2026-12-06'].assigns.some(a => a.crew === cid), 'off the board');
+  await page.click('[data-tab="board"]');
+  await page.uncheck('#onlyFree');
+  const row = page.locator('#crewList .crew[data-crew="' + cid + '"]');
+  assert.ok((await row.getAttribute('class')).includes('na'));
+  assert.match(await row.innerText(), /medical off/); assert.match(await row.innerText(), /until Mon 7 Dec 14:00/);
+  await row.scrollIntoViewIfNeeded();
+  await page.locator('#side').screenshot({ path: path.join(SHOTS, 'medical-list.png') });
+  /* the last day: available, with the time shown */
+  await page.click('[data-act="nextday"]');
+  assert.match(await page.locator('#crewList .crew[data-crew="' + cid + '"]').innerText(), /medical off until 14:00 today/);
+  await page.click('[data-act="prevday"]');
+  await page.check('#onlyFree');
+  /* undo puts it all back */
+  await page.click('#btnUndo');
+  S = await state();
+  assert.ok(!S.crew[cid].medOff);
+  assert.ok(S.days['2026-12-06'].assigns.some(a => a.crew === cid));
+});
+
 test('rules: a board ending at 00:00 runs to midnight; an end before the start is refused', async () => {
   await page.click('[data-tab="rules"]');
   await page.fill('#bTo', '00:00'); await page.dispatchEvent('#bTo', 'change');
