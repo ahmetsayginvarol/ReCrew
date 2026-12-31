@@ -693,23 +693,24 @@
         stationed[b.key] = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; }).length;
       });
     }
-    /* a sheet whose main service is run in the other dining room is that room's schedule from top to bottom:
-       the duties on its other half ("FRESCOBALDI SALES OFF ONLY.", "HC Service from 11:30 …", "BellBox Support …")
-       are that room's crew too. Only when another sheet holds the rest of the schedule. */
-    var tableSheets = {};
+    /* the other half of the other room's sheet (no stations: "HC Service from 11:30 TILL 1:30", "BellBox Support",
+       "Alcohol Collection", "Report to Officer's Mess" ...) is crew lent to us: it is read. Only groups with stations
+       assigned, or that name the other room, belong to that room. */
+    var sheetSkip = {}, tableSheets = {};
     Object.keys(stationed).forEach(function (k) {
       var b = out.blocks.find(function (z) { return z.key === k; });
       var es = out.entries.filter(function (e) { return e.blockKey === k && !e.lead; });
-      if (es.some(function (e) { return /^ST\b/.test(e.paper); })) tableSheets[b.sheet] = (b.title.match(roomRe || /$^/) || [''])[0] || 'other dining room';
+      if (b && es.some(function (e) { return /^ST\b/.test(e.paper); })) tableSheets[b.sheet] = (b.title.match(roomRe || /$^/) || [''])[0] || 'other dining room';
     });
-    var sheetSkip = {};
+    /* on that sheet, a group without hours of its own ("FRESCOBALDI SALES OFF ONLY.", notes such as "OBE OFF")
+       is that room's own business: only duties with a time range are crew lent to us */
+    var RANGE = /\d{1,2}\s*[:.]?\s*\d{0,2}\s*(?:am|pm)?\s*(?:-|–|till|to|until)\s*\d{1,2}\s*[:.]?\s*\d{0,2}/i;
     Object.keys(tableSheets).forEach(function (sh) {
       var elsewhere = out.entries.some(function (e) { return !e.lead && e.sheet !== sh && !stationed[e.blockKey] && !tableSheets[e.sheet]; });
       if (!elsewhere) return;
       out.blocks.forEach(function (b) {
-        if (b.sheet !== sh || stationed[b.key]) return;
-        var n = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; }).length;
-        stationed[b.key] = n; sheetSkip[b.key] = sh;
+        if (b.sheet !== sh || (b.key in stationed) || RANGE.test(b.title)) return;
+        stationed[b.key] = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; }).length; sheetSkip[b.key] = sh;
       });
     });
     /* the manager can choose to read the other dining room as well */
@@ -725,7 +726,7 @@
         var k = skippedKeys[i]; if (!sheetSkip[k]) return true;
         var g = bySheet[sheetSkip[k]] = bySheet[sheetSkip[k]] || { groups: 0, crew: 0 }; g.groups++; g.crew += x.crew; return false;
       });
-      Object.keys(bySheet).forEach(function (sh) { out.warnings.push('Not read: the rest of sheet "' + sh + '" (' + bySheet[sh].groups + ' more groups, ' + bySheet[sh].crew + ' crew): it is the ' + tableSheets[sh] + ' schedule.'); });
+      Object.keys(bySheet).forEach(function (sh) { if (bySheet[sh].crew) out.warnings.push('Not read on sheet "' + sh + '": ' + bySheet[sh].groups + ' groups without hours of their own (' + bySheet[sh].crew + ' crew), kept with the ' + tableSheets[sh] + '. Its duties with hours are read.'); });
       out.skippedServices.forEach(function (x) { out.warnings.push('Not read: "' + x.title + '" (' + x.sheet + ', ' + x.crew + ' crew) ' + (x.stations ? 'already has stations assigned on the schedule, so it belongs to another dining room.' : 'names the other dining room (' + x.room + ').')); });
     }
     /* a role heading under a shift heading: "TEA TIME HC ON DUTY @ 06:30 TILL 11:00" over "WAITERS 15:00 - 16:00
