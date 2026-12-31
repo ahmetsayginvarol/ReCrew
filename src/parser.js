@@ -448,7 +448,7 @@
               var blk = getBlock(sheetIdx + '|' + bandIdx + '|' + it2.r0 + '|' + sc.join(','), title2, it2.r0);
               /* a shift header right under a bigger header with no names in between belongs to it too:
                  "TEA TIME HC 06:30 TILL 11:00" over "WAITERS 15:00 - 16:00" means both duties */
-              if (ref.primary && ref.primary !== blk && !ref.namesSince && (it2.r0 - ref.bottom) <= 3 && ref.primary.n === 0 && TIME_RE.test(ref.primary.title) && norm(ref.primary.title) !== norm(blk.title) && blk.subs.indexOf(ref.primary.title) < 0) blk.subs.push(ref.primary.title);
+              if (ref.primary && ref.primary !== blk && !ref.namesSince && (it2.r0 - ref.bottom) <= 3 && ref.primary.n === 0 && TIME_RE.test(ref.primary.title) && norm(ref.primary.title) !== norm(blk.title) && blk.subs.indexOf(ref.primary.title) < 0) { blk.subs.push(ref.primary.title); blk.parentTitle = ref.primary.title; }
               sc.forEach(function (z) { st[z] = { primary: blk, role: null, bottom: it2.r1, namesSince: false }; });
               hdrBlock.set(it2, blk.key);
             }
@@ -728,6 +728,38 @@
       Object.keys(bySheet).forEach(function (sh) { out.warnings.push('Not read: the rest of sheet "' + sh + '" (' + bySheet[sh].groups + ' more groups, ' + bySheet[sh].crew + ' crew): it is the ' + tableSheets[sh] + ' schedule.'); });
       out.skippedServices.forEach(function (x) { out.warnings.push('Not read: "' + x.title + '" (' + x.sheet + ', ' + x.crew + ' crew) ' + (x.stations ? 'already has stations assigned on the schedule, so it belongs to another dining room.' : 'names the other dining room (' + x.room + ').')); });
     }
+    /* a role heading under a shift heading: "TEA TIME HC ON DUTY @ 06:30 TILL 11:00" over "WAITERS 15:00 - 16:00
+       (WFM BUFFET)" and "JR.WAITERS 15:30 - 16:30 (WFM BUFFET)". The crew are the tea time crew; the headings
+       below say who is a waiter and add their afternoon duty. One group under the shift heading, the role and
+       the extra duty on each person. (Shift variants such as "LUNCH W.F.M ..." under "WFM SERVICE ..." stay apart.) */
+    (function () {
+      var ROLE = /^\s*(jr\.?\s*|junior\s*|asst\.?\s*|assistant\s*)?(waiters?|waitress(es)?|bussers?|captains?|stewards?)\b/i;
+      var groups = {};
+      out.blocks.forEach(function (b) {
+        if (!b.parentTitle || !ROLE.test(b.title)) return;
+        var k = b.sheet + '|' + norm(b.parentTitle) + '|' + b.row;
+        (groups[k] = groups[k] || []).push(b);
+      });
+      Object.keys(groups).forEach(function (k) {
+        var bs = groups[k], target = bs[0], parent = target.parentTitle, extra = [];
+        bs.forEach(function (b) {
+          var m = ROLE.exec(b.title), jr = m[1] && /jr|junior/i.test(m[1]);
+          var role = (jr ? 'Jr. ' : (m[1] && /asst|assistant/i.test(m[1]) ? 'Asst. ' : '')) + m[2].toLowerCase().replace(/(ss)es$/, '$1').replace(/([^s])s$/, '$1').replace(/^./, function (c) { return c.toUpperCase(); });
+          var duty = clean(b.title.replace(ROLE, '')).replace(/^[\s:-]+/, '');
+          extra.push('Also: ' + clean(b.title));
+          out.entries.forEach(function (e) {
+            if (e.blockKey !== b.key) return;
+            if (!e.role) e.role = role;
+            if (duty) { e.also = duty; e.note = e.note ? e.note + ' · ' + duty : duty; }
+            e.blockKey = target.key;
+          });
+        });
+        target.title = parent;
+        target.subs = (target.subs || []).filter(function (s) { return norm(s) !== norm(parent); }).concat(extra);
+        var gone = {}; bs.slice(1).forEach(function (b) { gone[b.key] = 1; });
+        out.blocks = out.blocks.filter(function (b) { return !gone[b.key]; });
+      });
+    })();
     /* a copy of the names far to the right of the page (past three or more empty columns: someone's working
        copy, off the printout) is not more crew: without this, a section heading such as "WFM SERVICE ON DUTY
        11:00 - 16:00" collects the copy and mixes two shifts into one group */
@@ -758,14 +790,23 @@
     (function () {
       function nk(n) { return String(n).toLowerCase().replace(/[^a-zà-ÿ ]+/g, ' ').split(' ').filter(Boolean).sort().join(' '); }
       out.blocks.slice().forEach(function (b) {
-        if (TIME_RE.test(stripParens(b.title)) || TIME_RE.test(b.title)) return;
+        /* the list's own heading: the group's title, or a heading under it with no hours ("DRO OFFICE @ 07:30"
+           with nobody under it, then "BBX Pantry Cleaning ..." over the list) */
+        var listTitle = b.title;
+        if (TIME_RE.test(stripParens(b.title)) || TIME_RE.test(b.title)) {
+          /* a range of hours ("11:00 TILL 14:15") is a shift of its own: only a bare start time can be a note */
+          if (/\d{1,2}\s*[:.]\s*\d{2}\s*(?:am|pm)?\s*(?:-|–|till|to|until)\s*\d/i.test(b.title)) return;
+          var sub = (b.subs || []).filter(function (s) { return !/^Also:/.test(s) && !TIME_RE.test(s) && /[A-Za-z]{4}/.test(s); })[0];
+          if (!sub) return;
+          listTitle = sub;
+        }
         var es = out.entries.filter(function (e) { return e.blockKey === b.key && !e.lead; });
         if (es.length < 4) return;
         var other = {}, owners = {};
         out.entries.forEach(function (e) { if (e.lead || e.blockKey === b.key || e.sheet !== b.sheet) return; var k = nk(e.name); other[k] = 1; (owners[k] = owners[k] || {})[e.blockKey] = 1; });
         var dup = es.filter(function (e) { return other[nk(e.name)]; });
         if (dup.length < 0.8 * es.length) return;
-        var title = clean(stripParens(b.title)) || clean(b.title), told = {};
+        var title = clean(stripParens(listTitle)) || clean(listTitle), told = {};
         dup.forEach(function (e) { Object.keys(owners[nk(e.name)]).forEach(function (bk) { told[bk] = 1; }); });
         Object.keys(told).forEach(function (bk) { var ob = out.blocks.find(function (z) { return z.key === bk; }); if (ob && ob.subs.indexOf('Also: ' + title) < 0 && ob.title.toLowerCase().indexOf(title.toLowerCase().slice(0, 18)) < 0) ob.subs.push('Also: ' + title); });
         var drop = {}; dup.forEach(function (e) { drop[e.id] = 1; });

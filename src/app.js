@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var KEY = 'crewAssigner.v1', VERSION = '3.9.1';
+  var KEY = 'crewAssigner.v1', VERSION = '3.9.2';
   var COLORS = ['#2f6fed', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700', '#5f3dc4', '#495057', '#a61e4d'];
   var DEFAULT_STATIONS = ['# STATIONS', 'ST 1', 'ST 2', 'ST 3-4', 'ST 5-6', 'ST 7', 'ST 8', '# BUFFET', 'Plates', 'Line Port', 'Line Stb', 'Line IC', 'Omelette (breakfast only)', 'Danish (breakfast only)',
     '# BEVERAGE', 'Coffee Brew', 'Beverage Station', '# LOGISTICS', 'Segretario', 'Dirty Silver', 'Transport', 'Burrito',
@@ -159,10 +159,11 @@
   var OWN_RANGE = /\d{1,2}\s*[:.]\s*\d{2}\s*(?:am|pm)?\s*(?:-|–|till|to|until)\s*\d{1,2}\s*[:.]?\s*\d{0,2}/i;
   function hoursText(e) {
     var b = BM[e.blockKey], dk = S.meta && S.meta.dayKind;
-    if (e.hours) return dayText(e.hours, dk);
+    var also = e.also ? ' & ' + e.also : '';   /* an extra duty from a role heading: "WAITERS 15:00 - 16:00 (WFM BUFFET)" */
+    if (e.hours) return dayText(e.hours + also, dk);
     if (!b) return '';
-    if (OWN_RANGE.test(normTimes(dayText(b.title, dk)))) return dayText(b.title, dk);
-    return dayText([b.title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' '), dk);
+    if (OWN_RANGE.test(normTimes(dayText(b.title, dk)))) return dayText(b.title + also, dk);
+    return dayText([b.title].concat(b.subs || [], b.timeFrom ? [b.timeFrom] : []).join(' ') + also, dk);
   }
   /* [[from, to], …] in minutes for this service; a header with only a check-in time ("06:30 AM") runs to the end of the service */
   function rangesOf(e, k, raw) {
@@ -631,7 +632,7 @@
   var hovT = null, hovId = null, CANHOVER = window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches;
   function hoverHTML(e) {
     var b = BM[e.blockKey], s = stationOf(e), rmk = remarkOf(e), k = pkey(e.name), sv = S.ui.session;
-    var hrs = e.hours || (b && !nameIsTime(b) ? groupHours(b) : '');
+    var hrs = (e.hours || (b && !nameIsTime(b) ? groupHours(b) : '')) + (e.also ? ' & ' + e.also.replace(/\s*\(.*$/, '') : '');
     var h = '<div class="hv-n">' + esc(e.name) + (e.role ? ' <i class="t role">' + esc(e.role) + '</i>' : '') + '</div>';
     h += '<div class="hv-r"><span>From the list</span><b style="--c:' + COLORS[((b || {}).color || 0) % COLORS.length] + '">' + esc(b ? (/\|ungrouped$/.test(b.key) ? 'Other crew (no header)' : b.title) : '—') + '</b></div>';
     if (hrs) h += '<div class="hv-r"><span>Hours</span><b>' + esc(hrs) + '</b></div>';
